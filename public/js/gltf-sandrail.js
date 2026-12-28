@@ -503,6 +503,16 @@ function prepare(id, scene, phys) {
             m.roughness = 0.08; m.metalness = 0.12;
             m.side = THREE.DoubleSide; m.needsUpdate = true;
           }
+          // 皮卡外观美术微调：提亮深蓝车漆与轮毂、加强清漆与金属层次，避免追尾视角成为暗色剪影。
+          if (m.name === 'Pickup_Body_Paint') {
+            m.color.set('#496b80'); m.roughness = 0.42; m.metalness = 0.32;
+            m.clearcoat = 0.55; m.clearcoatRoughness = 0.2; m.envMapIntensity = 1.25; m.needsUpdate = true;
+          }
+          if (m.name === 'Pickup_Body_Highlight') { m.color.set('#5b8096'); m.envMapIntensity = 1.2; m.needsUpdate = true; }
+          if (m.name === 'Pickup_Body_Dark') { m.color.set('#273740'); m.needsUpdate = true; }
+          if (m.name === 'Pickup_Trim_Black') { m.color.set('#171e23'); m.needsUpdate = true; }
+          if (m.name === 'Pickup_Rim_Gunmetal') { m.color.set('#50616d'); m.roughness = 0.38; m.metalness = 0.72; m.needsUpdate = true; }
+          if (m.name === 'Pickup_Chrome') { m.roughness = 0.16; m.metalness = 1.0; m.envMapIntensity = 1.35; m.needsUpdate = true; }
         }
       }
     });

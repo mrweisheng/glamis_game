@@ -14,7 +14,7 @@ function makeLabel() {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sprite.scale.set(7.2, 1.6, 1);
+  sprite.scale.set(6.2, 1.38, 1);
   sprite.renderOrder = 6; // 永远画在信标与半透明物体之上，保证文字可读
   let last = null, lastColor = null;
   function set(text, color = '#ffcf7a') {
@@ -45,11 +45,54 @@ function makeLabel() {
   return { sprite, set };
 }
 
+let _beamTex = null, _glowTex = null;
+
+function beamTexture() {
+  if (_beamTex) return _beamTex;
+  const cv = document.createElement('canvas');
+  cv.width = 8; cv.height = 128;
+  const g = cv.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.18)');
+  grad.addColorStop(0.8, 'rgba(255,255,255,0.72)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.95)');
+  g.fillStyle = grad; g.fillRect(0, 0, 8, 128);
+  _beamTex = new THREE.CanvasTexture(cv);
+  _beamTex.colorSpace = THREE.SRGBColorSpace;
+  return _beamTex;
+}
+
+function glowTexture() {
+  if (_glowTex) return _glowTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.6, 'rgba(255,255,255,0.14)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  _glowTex = new THREE.CanvasTexture(cv);
+  _glowTex.colorSpace = THREE.SRGBColorSpace;
+  return _glowTex;
+}
+
+function makeGlow(color = 0xffcf7a, scale = 2.4) {
+  const mat = new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(scale, scale, 1);
+  sprite.visible = false;
+  sprite.renderOrder = 4;
+  return sprite;
+}
+
 function makeBeacon(color) {
-  const geo = new THREE.CylinderGeometry(0.55, 1.35, 70, 12, 1, true);
+  const geo = new THREE.CylinderGeometry(0.55, 1.35, 70, 16, 1, true);
   geo.translate(0, 35, 0);
   const mat = new THREE.MeshBasicMaterial({
-    color, transparent: true, opacity: 0.12, depthWrite: false,
+    map: beamTexture(), color, transparent: true, opacity: 0.12, depthWrite: false,
     side: THREE.DoubleSide, fog: false,
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -79,9 +122,12 @@ function makeNorthPole() {
   box(2.4, 0.12, 0.12, metal, 0, 9.5, 0);
   // 三个灯头
   const lampPositions = [[-1.4, 10.95], [0, 10.95], [1.4, 10.95]];
+  const glows = [];
   for (const [x, y] of lampPositions) {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), lampMat);
     bulb.position.set(x, y, 0); g.add(bulb);
+    const glow = makeGlow(0xffe2a8, 3.4);
+    glow.position.set(x, y, 0); g.add(glow); glows.push(glow);
   }
   // 变压器、配电箱与阀门轮
   box(1.8, 2.0, 1.3, darkMetal, 1.8, 1.4, 0.2);
@@ -103,7 +149,7 @@ function makeNorthPole() {
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.18, 12), stripeMat);
     ring.position.y = y; g.add(ring);
   }
-  return { group: g, label, beacon, lampMat, point };
+  return { group: g, label, beacon, lampMat, point, glows };
 }
 
 function makeSiteProp(m) {
@@ -118,6 +164,8 @@ function makeSiteProp(m) {
   post.position.y = 1.5; post.castShadow = true; g.add(post);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8), lampMat);
   lamp.position.y = 2.95; g.add(lamp);
+  const glow = makeGlow(0xffb34d, 2.2);
+  glow.position.y = 2.95; g.add(glow);
   const label = makeLabel();
   label.sprite.position.set(0, 3.85, 0);
   g.add(label.sprite);
@@ -148,7 +196,7 @@ function makeSiteProp(m) {
   }
   const beacon = makeBeacon(0xffcf7a);
   g.add(beacon);
-  return { group: g, label, beacon, lampMat };
+  return { group: g, label, beacon, lampMat, glows: [glow] };
 }
 
 export function createWorldProps({ scene, terrainData, missions }) {
@@ -197,10 +245,17 @@ export function createWorldProps({ scene, terrainData, missions }) {
         p.point.intensity = powered ? 80 : 0;
         p.beacon.material.color.setHex(powered ? 0xffe2a8 : 0xffcf7a);
         p.beacon.visible = !powered && !hidden;
+        for (const gl of p.glows) { gl.visible = powered; gl.material.opacity = powered ? 0.85 : 0; }
       } else {
         p.lampMat.color.setHex(lampColor);
         p.beacon.material.color.setHex(tracked ? 0xff8a4a : 0xffcf7a);
         p.beacon.visible = !done && !hidden;
+        const gl = p.glows[0];
+        if (gl) {
+          gl.visible = !hidden;
+          gl.material.color.setHex(done ? 0x9fe0ad : tracked ? 0xff8a4a : 0xffb34d);
+          gl.material.opacity = done ? 0.55 : tracked ? 0.72 : hidden ? 0 : 0.32;
+        }
       }
       p.tracked = tracked;
       p.state = st;
