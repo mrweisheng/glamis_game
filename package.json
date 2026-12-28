@@ -1,17 +1,15 @@
 {
   "name": "glamis-game",
   "version": "0.1.0",
-  "description": "Multiplayer sandrail driving game on the real Glamis (Imperial Sand Dunes) terrain",
+  "description": "单人离线沙丘越野探索游戏，基于真实格拉米斯（Glamis）地形",
   "main": "server.js",
   "type": "module",
   "scripts": {
     "start": "node server.js 8080",
-    "test": "node --test"
+    "test": "node --test",
+    "smoke": "node tools/e2e-smoke.mjs"
   },
   "keywords": [],
   "author": "",
-  "license": "Unlicense",
-  "dependencies": {
-    "ws": "^8.22.0"
-  }
+  "license": "Unlicense"
 }

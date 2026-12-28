@@ -1,7 +1,7 @@
 // Radar: heading-up minimap with a shaded-relief view of the dunes and a blip
-// for every computer-driven sandrail and online player.
+// for every sandrail in range, including the optional local demo vehicles.
 import { dune } from './terrain-data.js';
-import { t as T } from './i18n.js';
+import { fmt } from './text.js';
 
 export class Radar {
   constructor(canvas, terrain) {
@@ -80,6 +80,22 @@ export class Radar {
       const d = Math.hypot(px, py);
       const edge = d > R - 6 * dpr;
       if (edge) { px *= (R - 6 * dpr) / d; py *= (R - 6 * dpr) / d; }
+      if (b.kind === 'target') {
+        // 追踪目标：范围内菱形标记，范围外沿雷达边缘画橙色方向箭头（不画路线）
+        const col = b.color || '#ff8a3c';
+        g.fillStyle = col; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.lineWidth = 1.8 * dpr;
+        if (edge) {
+          const a = Math.atan2(py, px);
+          g.save(); g.translate(px, py); g.rotate(a);
+          g.beginPath(); g.moveTo(8 * dpr, 0); g.lineTo(-5 * dpr, -5.5 * dpr); g.lineTo(-5 * dpr, 5.5 * dpr); g.closePath();
+          g.fill(); g.stroke(); g.restore();
+        } else {
+          g.save(); g.translate(px, py); g.rotate(Math.PI / 4);
+          g.beginPath(); g.rect(-5 * dpr, -5 * dpr, 10 * dpr, 10 * dpr); g.fill();
+          g.strokeStyle = '#fff'; g.lineWidth = 1.4 * dpr; g.stroke(); g.restore();
+        }
+        continue;
+      }
       g.fillStyle = b.color; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 1.5 * dpr;
       g.beginPath();
       if (edge) {
@@ -101,7 +117,7 @@ export class Radar {
     const na = rot - Math.PI / 2; // world north is -z
     const nx = Math.cos(na) * (R - 10 * dpr), ny = Math.sin(na) * (R - 10 * dpr);
     g.font = `bold ${11 * dpr}px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#ffcf7a'; g.fillText(T('radar.north'), nx, ny);
+    g.fillStyle = '#ffcf7a'; g.fillText(fmt('北'), nx, ny);
     g.restore();
     // rim
     g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2 * dpr;

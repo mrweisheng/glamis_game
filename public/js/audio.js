@@ -42,6 +42,8 @@ export function audioContext() {
 // the listener (the camera) for 3D engine voices
 export function setListener(pos, fwd, up) {
   if (!sharedCtx) return;
+  const ok = [pos.x, pos.y, pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z].every(Number.isFinite);
+  if (!ok) return; // 物理或相机异常时不把 NaN 写进 WebAudio，避免主循环被异常打断
   const L = sharedCtx.listener, t = sharedCtx.currentTime;
   if (L.positionX) {
     L.positionX.setTargetAtTime(pos.x, t, 0.02); L.positionY.setTargetAtTime(pos.y, t, 0.02); L.positionZ.setTargetAtTime(pos.z, t, 0.02);
@@ -310,6 +312,9 @@ export class EngineAudio {
   // spray: 0..1 how much sand is flying around the car (roost and slides); windK: weather wind 0..2
   update(rpm, throttle, roost, speed, spray = 0, windK = 1) {
     if (!this.enabled) return;
+    const fin = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+    rpm = fin(rpm, 1000); throttle = fin(throttle, 0); roost = fin(roost, 0);
+    speed = fin(speed, 0); spray = fin(spray, 0); windK = fin(windK, 1);
     const t = this.ctx.currentTime, k = 0.05;
     const v = this.voice, sf = this.sound;
     // 采样只属于沙地车；皮卡没有采样，走合成。切换车辆时两条路都保持存活。

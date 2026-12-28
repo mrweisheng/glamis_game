@@ -1,61 +1,59 @@
-// Driving controls that each player can rebind in the menu (M > Key bindings).
-// Every action has two keyboard keys and two controller inputs. A controller
-// input is a button ('b7') or one direction of a stick axis ('a0-', 'a0+').
-// Saved in this browser only, so each player keeps their own layout.
-import { tr, t } from './i18n.js';
+// 驾驶操作的键位绑定：玩家可以在暂停菜单（M / Esc → 操作与重绑定）里自行改键。
+// 每个动作有两个键盘槽位，只保存在本机浏览器里。
+// 本游戏不支持手柄，旧存档里遗留的 pad 字段在读取时会被忽略。
+import { fmt } from './text.js';
 
 const KEY = 'glamis-bindings-v1';
 
 export const ACTIONS = [
-  { id: 'throttle', label: 'Throttle', group: 'Driving' },
-  { id: 'brake', label: 'Brake / reverse', group: 'Driving' },
-  { id: 'left', label: 'Steer left', group: 'Driving' },
-  { id: 'right', label: 'Steer right', group: 'Driving' },
-  { id: 'handbrake', label: 'Handbrake', group: 'Driving' },
-  { id: 'shiftUp', label: 'Shift up', group: 'Driving' },
-  { id: 'shiftDown', label: 'Shift down', group: 'Driving' },
-  { id: 'driveMode', label: 'Switch 4H / 4L', group: 'Driving' },
-  { id: 'interact', label: 'Interact / hold', group: 'Other' },
-  { id: 'map', label: 'Exploration map', group: 'Other' },
-  { id: 'camera', label: 'Change camera', group: 'Other' },
-  { id: 'reset', label: 'Flip back upright', group: 'Other' },
+  { id: 'throttle', label: '油门', group: '驾驶' },
+  { id: 'brake', label: '刹车 / 倒车', group: '驾驶' },
+  { id: 'left', label: '左转', group: '驾驶' },
+  { id: 'right', label: '右转', group: '驾驶' },
+  { id: 'handbrake', label: '手刹', group: '驾驶' },
+  { id: 'shiftUp', label: '升挡', group: '驾驶' },
+  { id: 'shiftDown', label: '降挡', group: '驾驶' },
+  { id: 'driveMode', label: '切换四驱 4H / 4L', group: '驾驶' },
+  { id: 'interact', label: '交互 / 按住', group: '其他' },
+  { id: 'map', label: '探索地图', group: '其他' },
+  { id: 'camera', label: '切换视角', group: '其他' },
+  { id: 'reset', label: '翻正车身', group: '其他' },
   // 脱困入口：默认不占键位，只能从暂停菜单触发；玩家可自行绑定。
-  { id: 'recover', label: 'Recover to last stable spot', group: 'Other' },
-  { id: 'lights', label: 'Light bars on / off', group: 'Other' },
-  { id: 'wheelie', label: 'Wheelie control on / off', group: 'Other' },
-  { id: 'assist', label: 'Countersteer assist on / off', group: 'Other' },
-  { id: 'time', label: 'Time of day / night', group: 'Other' },
-  { id: 'hud', label: 'Hide HUD', group: 'Other' },
-  { id: 'help', label: 'Hide help', group: 'Other' },
-  { id: 'name', label: 'Driver name', group: 'Other' },
+  { id: 'recover', label: '脱困并回到最近稳定位置', group: '其他' },
+  { id: 'lights', label: '开关灯条与旗杆灯', group: '其他' },
+  { id: 'wheelie', label: '开关防翘头控制', group: '其他' },
+  { id: 'assist', label: '开关反打辅助', group: '其他' },
+  { id: 'time', label: '时间 / 夜晚', group: '其他' },
+  { id: 'hud', label: '隐藏 HUD', group: '其他' },
+  { id: 'help', label: '隐藏帮助', group: '其他' },
+  { id: 'name', label: '车手名字', group: '其他' },
 ];
 
 export const DEFAULT_BINDINGS = {
-  throttle: { keys: ['KeyW', 'ArrowUp'], pad: ['b7', null] },
-  brake: { keys: ['KeyS', 'ArrowDown'], pad: ['b6', null] },
-  left: { keys: ['KeyA', 'ArrowLeft'], pad: ['a0-', 'b14'] },
-  right: { keys: ['KeyD', 'ArrowRight'], pad: ['a0+', 'b15'] },
-  handbrake: { keys: ['Space', null], pad: ['b1', 'b0'] },
-  shiftUp: { keys: ['KeyE', null], pad: ['b5', null] },
-  shiftDown: { keys: ['KeyQ', null], pad: ['b4', null] },
-  driveMode: { keys: ['KeyX', null], pad: ['b13', null] },
-  interact: { keys: ['KeyF', null], pad: ['b2', null] },
-  map: { keys: ['Tab', null], pad: ['b10', null] },
-  camera: { keys: ['KeyC', null], pad: ['b3', null] },
-  reset: { keys: ['KeyR', null], pad: ['b8', null] },
-  recover: { keys: [null, null], pad: [null, null] },
-  lights: { keys: ['KeyN', null], pad: ['b12', null] },
-  wheelie: { keys: ['KeyV', null], pad: [null, null] },
-  assist: { keys: ['KeyG', null], pad: [null, null] },
-  time: { keys: ['KeyT', null], pad: [null, null] },
-  hud: { keys: ['KeyH', null], pad: [null, null] },
-  help: { keys: ['F1', 'Slash'], pad: [null, null] },
-  name: { keys: ['KeyP', null], pad: [null, null] },
+  throttle: { keys: ['KeyW', 'ArrowUp'] },
+  brake: { keys: ['KeyS', 'ArrowDown'] },
+  left: { keys: ['KeyA', 'ArrowLeft'] },
+  right: { keys: ['KeyD', 'ArrowRight'] },
+  handbrake: { keys: ['Space', null] },
+  shiftUp: { keys: ['KeyE', null] },
+  shiftDown: { keys: ['KeyQ', null] },
+  driveMode: { keys: ['KeyX', null] },
+  interact: { keys: ['KeyF', null] },
+  map: { keys: ['Tab', null] },
+  camera: { keys: ['KeyC', null] },
+  reset: { keys: ['KeyR', null] },
+  recover: { keys: [null, null] },
+  lights: { keys: ['KeyN', null] },
+  wheelie: { keys: ['KeyV', null] },
+  assist: { keys: ['KeyG', null] },
+  time: { keys: ['KeyT', null] },
+  hud: { keys: ['KeyH', null] },
+  help: { keys: ['F1', 'Slash'] },
+  name: { keys: ['KeyP', null] },
 };
 
-// keys and buttons that always open the menu, so nobody can lock themselves out
+// 永远用于打开菜单的按键，避免玩家把自己锁在外面
 export const RESERVED_KEYS = ['KeyM', 'Escape'];
-export const RESERVED_PAD = ['b9'];
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -67,23 +65,23 @@ export function loadBindings() {
   for (const id of Object.keys(b)) {
     const v = s0[id];
     if (!v) continue;
+    // 只读取键盘槽位；旧存档里的 pad 字段直接忽略
     if (Array.isArray(v.keys)) b[id].keys = [v.keys[0] ?? null, v.keys[1] ?? null];
-    if (Array.isArray(v.pad)) b[id].pad = [v.pad[0] ?? null, v.pad[1] ?? null];
   }
   return b;
 }
 export function saveBindings(b) { try { localStorage.setItem(KEY, JSON.stringify(b)); } catch { /* private mode */ } }
 export function resetBindings(b) { const d = clone(DEFAULT_BINDINGS); for (const id of Object.keys(d)) b[id] = d[id]; saveBindings(b); }
 
-// put an input on one slot; it comes off any other action that had it
-export function assign(b, id, kind, slot, code) {
+// 把一个按键放进某个槽位；其他动作上相同的按键会被释放
+export function assign(b, id, slot, code) {
   let moved = null;
   if (code) for (const [other, v] of Object.entries(b)) {
-    v[kind].forEach((c, i) => { if (c === code && !(other === id && i === slot)) { v[kind][i] = null; moved = other; } });
+    v.keys.forEach((c, i) => { if (c === code && !(other === id && i === slot)) { v.keys[i] = null; moved = other; } });
   }
-  b[id][kind][slot] = code;
+  b[id].keys[slot] = code;
   saveBindings(b);
-  return moved; // the action that lost this input, if any
+  return moved; // 失去这个按键的动作（如果有）
 }
 
 export function actionForKey(b, code) {
@@ -91,48 +89,14 @@ export function actionForKey(b, code) {
   return null;
 }
 
-// how hard a controller input is pressed (0..1); triggers stay analog
-export function padValue(gp, code) {
-  if (!code || !gp) return 0;
-  if (code[0] === 'b') { const btn = gp.buttons[+code.slice(1)]; return btn ? (btn.value || (btn.pressed ? 1 : 0)) : 0; }
-  const m = /^a(\d+)([+-])$/.exec(code); if (!m) return 0;
-  const v = (gp.axes[+m[1]] || 0) * (m[2] === '+' ? 1 : -1);
-  return v > 0.08 ? (v - 0.08) / 0.92 : 0;
-}
-export const isAxis = (code) => !!code && code[0] === 'a';
-
-// first input being pressed on any controller (for rebinding); rest = axes at rest
-export function padPressed(pads, rest) {
-  for (const gp of pads) {
-    if (!gp) continue;
-    for (let i = 0; i < gp.buttons.length; i++) if (gp.buttons[i].pressed && !RESERVED_PAD.includes('b' + i)) return 'b' + i;
-    for (let i = 0; i < gp.axes.length; i++) {
-      const d = gp.axes[i] - (rest?.[gp.index]?.[i] ?? 0);
-      if (Math.abs(d) > 0.6) return 'a' + i + (d > 0 ? '+' : '-');
-    }
-  }
-  return null;
-}
-
-const KEY_NAMES = { Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Slash: '/', Backquote: '`', Minus: '-', Equal: '=',
-  BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift',
-  ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Left Alt', AltRight: 'Right Alt', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', CapsLock: 'Caps Lock' };
+const KEY_NAMES = { Space: '空格', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Slash: '/', Backquote: '`', Minus: '-', Equal: '=',
+  BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', ShiftLeft: '左 Shift', ShiftRight: '右 Shift',
+  ControlLeft: '左 Ctrl', ControlRight: '右 Ctrl', AltLeft: '左 Alt', AltRight: '右 Alt', Enter: '回车', Tab: 'Tab', Backspace: '退格', CapsLock: '大写锁定' };
 export function keyName(code) {
   if (!code) return '-';
-  if (KEY_NAMES[code]) return tr(KEY_NAMES[code]);
+  if (KEY_NAMES[code]) return KEY_NAMES[code];
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
-  if (/^Numpad/.test(code)) return t('key.numpad', { n: code.slice(6) });
+  if (/^Numpad/.test(code)) return fmt('小键盘 {n}', { n: code.slice(6) });
   return code;
-}
-const PAD_NAMES = ['A / Cross', 'B / Circle', 'X / Square', 'Y / Triangle', 'LB / L1', 'RB / R1', 'LT / L2', 'RT / R2', 'Back / Share', 'Start / Options',
-  'Left stick click', 'Right stick click', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home'];
-const AXIS_NAMES = [['Left stick left', 'Left stick right'], ['Left stick up', 'Left stick down'], ['Right stick left', 'Right stick right'], ['Right stick up', 'Right stick down']];
-export function padName(code) {
-  if (!code) return '-';
-  if (code[0] === 'b') { const n = +code.slice(1); return PAD_NAMES[n] ? tr(PAD_NAMES[n]) : t('pad.button', { n }); }
-  const m = /^a(\d+)([+-])$/.exec(code);
-  if (!m) return code;
-  const axis = AXIS_NAMES[+m[1]]?.[m[2] === '+' ? 1 : 0];
-  return axis ? tr(axis) : t('pad.axis', { a: m[1], d: m[2] });
 }

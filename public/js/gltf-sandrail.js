@@ -9,13 +9,13 @@ import { SANDRAIL_SPEC } from './vehicle-physics.js';
 // family 'sandcar': glTF axes (+X right, -Z forward), rigged with Link_*/Shock_* nodes + physics.json
 // family 'trax':    Godot axes (+X left, +Z forward), rigged with Arm*/Shock*/HP_* nodes
 export const CARS = {
-  flamerail: { label: 'Flame rail (red)', file: 'assets/flamerail/sandcar.glb', family: 'sandcar', color: '#c0141a' },
-  black: { label: 'Black', file: 'assets/black_sandrail/sandcar.glb', family: 'sandcar', color: '#202020' },
-  blue: { label: 'Blue', file: 'assets/blue__sandrail/sandcar.glb', family: 'sandcar', color: '#2f6fe0' },
-  green: { label: 'Green', file: 'assets/green__sandrail/sandcar.glb', family: 'sandcar', color: '#39b54a' },
-  silver: { label: 'Silver', file: 'assets/silver_sandrail/sandcar.glb', family: 'sandcar', color: '#c8ccd2' },
-  yellow: { label: 'Yellow', file: 'assets/yellow_sandrail/sandcar.glb', family: 'sandcar', color: '#e8c060' },
-  trax: { label: 'Trax (green)', file: 'assets/trax_sandrail/sandrail.glb', family: 'trax', color: '#5fe04a', heavy: true },
+  flamerail: { label: '火焰沙地车（红）', file: 'assets/flamerail/sandcar.glb', family: 'sandcar', color: '#c0141a' },
+  black: { label: '黑色', file: 'assets/black_sandrail/sandcar.glb', family: 'sandcar', color: '#202020' },
+  blue: { label: '蓝色', file: 'assets/blue__sandrail/sandcar.glb', family: 'sandcar', color: '#2f6fe0' },
+  green: { label: '绿色', file: 'assets/green__sandrail/sandcar.glb', family: 'sandcar', color: '#39b54a' },
+  silver: { label: '银色', file: 'assets/silver_sandrail/sandcar.glb', family: 'sandcar', color: '#c8ccd2' },
+  yellow: { label: '黄色', file: 'assets/yellow_sandrail/sandcar.glb', family: 'sandcar', color: '#e8c060' },
+  trax: { label: 'Trax 赛车（绿）', file: 'assets/trax_sandrail/sandrail.glb', family: 'trax', color: '#5fe04a', heavy: true },
   // keepRoll: anti-roll bars retuned so the narrower real track (1.84 / 1.93 m) keeps the roll stiffness
   // the physics was tuned with (base track 2.04 / 2.00 m), and the CG lowered in proportion to the narrower
   // track / shorter wheelbase so the car is no easier to tip or wheelie than the tuned one.
@@ -24,11 +24,11 @@ export const CARS = {
   // maxSteerVis: visual cap (rad) of a front wheel's
   // steer when its suspension is compressed: at full lock (inner wheel 0.62 rad) and full bump the tyre would
   // touch the nose by ~9 mm; at ride height it clears by 36 mm, so the cap fades in from 5 to 20 cm of bump
-  pro: { label: 'GLX pro (orange)', file: 'assets/pro_sandrail/sandcar.glb', family: 'sandcar', color: '#ff5a0d', look: 'trx', heavy: true, keepRoll: true, maxSteerVis: 0.52, sightNotch: true, stretchFront: 0.25 },
+  pro: { label: 'GLX pro（橙）', file: 'assets/pro_sandrail/sandcar.glb', family: 'sandcar', color: '#ff5a0d', look: 'trx', heavy: true, keepRoll: true, maxSteerVis: 0.52, sightNotch: true, stretchFront: 0.25 },
   // an earlier GLX pro build (assets/pro_sandrail2), same sandcar contract, added for side-by-side testing
-  pro2: { label: 'GLX pro 2 (orange)', file: 'assets/pro_sandrail2/sandcar.glb', family: 'sandcar', color: '#ff7a2d', heavy: true, keepRoll: true, sightNotch: true },
+  pro2: { label: 'GLX pro 2（橙）', file: 'assets/pro_sandrail2/sandcar.glb', family: 'sandcar', color: '#ff7a2d', heavy: true, keepRoll: true, sightNotch: true },
   // 北杆解锁的原创越野皮卡：独立四驱规格与模型，不进入电脑沙地车池。
-  pickup: { label: 'Offroad pickup', file: 'assets/offroad_pickup/pickup.glb', family: 'sandcar', heavy: true, color: '#e46f24' },
+  pickup: { label: '四驱越野皮卡', file: 'assets/offroad_pickup/pickup.glb', family: 'sandcar', heavy: true, color: '#e46f24' },
 };
 
 // ---------- look: baked ambient occlusion + per-car material tuning ----------
@@ -499,7 +499,9 @@ function prepare(id, scene, phys) {
     });
     const bakedAOPickup = applyLook(def, scene);
     if (lookBackend) lookBackend(scene, CABIN, DAY);
-    return { id, def, scene, phys, spec, eye: spec.eye, flip, bakedAO: bakedAOPickup };
+    // 皮卡规格里的 eye 是 [x, y, z] 数组；统一转成 Vector3，避免座舱相机读取 eye.x 时得到 NaN。
+    const eye = Array.isArray(spec.eye) ? new THREE.Vector3(spec.eye[0], spec.eye[1], spec.eye[2]) : spec.eye;
+    return { id, def, scene, phys, spec, eye, flip, bakedAO: bakedAOPickup };
   }
 
   const base = SANDRAIL_SPEC;

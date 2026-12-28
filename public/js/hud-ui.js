@@ -1,13 +1,13 @@
 // 驾驶 HUD 的新增部分：追踪任务、皮卡四驱状态、停车交互提示、解锁/世界事件横幅与现场记录卡。
 // 只负责 DOM 呈现；任务、交互与四驱状态由主程序传入，不在这里写死键位字母。
-import { t as T } from './i18n.js';
+import { fmt } from './text.js';
 
 const $ = (id) => document.getElementById(id);
 
 export function formatDistance(meters) {
   if (!Number.isFinite(meters)) return '';
-  if (Math.abs(meters) < 1000) return T('unit.m', { v: Math.round(meters) });
-  return T('unit.km', { v: (meters / 1000).toFixed(1) });
+  if (Math.abs(meters) < 1000) return fmt('{v} 米', { v: Math.round(meters) });
+  return fmt('{v} 公里', { v: (meters / 1000).toFixed(1) });
 }
 
 export class HudUI {
@@ -33,6 +33,7 @@ export class HudUI {
     this.recordBody = $('record-body');
     this.recordHint = $('record-hint');
     this.bannerTimer = 0;
+    this.recordTimer = 0;
     this._missionKey = '';
     this._driveKey = '';
     this._interactKey = '';
@@ -89,15 +90,16 @@ export class HudUI {
 
   isBannerOpen() { return !this.banner.classList.contains('hidden'); }
 
-  showRecordCard({ title, body = '', hint = '' } = {}) {
+  showRecordCard({ title, body = '', hint = '', seconds = 12 } = {}) {
     if (!title) return;
     this.recordTitle.textContent = title;
     this.recordBody.textContent = body;
     this.recordHint.textContent = hint;
     this.record.classList.remove('hidden');
+    this.recordTimer = seconds;
   }
 
-  hideRecordCard() { this.record.classList.add('hidden'); }
+  hideRecordCard() { this.record.classList.add('hidden'); this.recordTimer = 0; }
 
   isRecordCardOpen() { return !this.record.classList.contains('hidden'); }
 
@@ -105,6 +107,10 @@ export class HudUI {
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.hideBanner();
+    }
+    if (this.recordTimer > 0) {
+      this.recordTimer -= dt;
+      if (this.recordTimer <= 0) this.hideRecordCard();
     }
   }
 }

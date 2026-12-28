@@ -11,10 +11,6 @@ if errorlevel 1 (
   pause
   exit /b
 )
-if not exist "node_modules\ws\" (
-  echo 正在安装游戏服务器依赖（只需一次）...
-  call npm install --no-audit --no-fund
-)
 start "" http://localhost:8080
 node server.js 8080
 pause

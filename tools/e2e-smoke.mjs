@@ -1,0 +1,198 @@
+// 浏览器端到端 smoke：启动本地服务器，用 agent-browser 验证核心流程。
+// 需要本机已安装 agent-browser（npm i -g agent-browser）。
+// 运行：npm run smoke   （或 node tools/e2e-smoke.mjs）
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.SMOKE_PORT || 8099);
+const SESSION = `glamis-e2e-${process.pid}`;
+const URL = `http://localhost:${PORT}/`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function fail(msg) {
+  console.error('SMOKE FAIL:', msg);
+  throw new Error(msg);
+}
+
+function resolveBinary() {
+  if (process.env.AGENT_BROWSER_BIN) return process.env.AGENT_BROWSER_BIN;
+  if (process.platform !== 'win32') return 'agent-browser';
+  const exe = process.arch === 'arm64' ? 'agent-browser-win32-arm64.exe' : 'agent-browser-win32-x64.exe';
+  const bases = [
+    path.join(path.dirname(process.execPath), 'node_global', 'node_modules', 'agent-browser', 'bin'),
+    path.join(process.env.APPDATA || '', 'npm', 'node_modules', 'agent-browser', 'bin'),
+  ];
+  for (const b of bases) {
+    const p = path.join(b, exe);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+const AB_BIN = resolveBinary();
+if (!AB_BIN) {
+  console.error('未找到 agent-browser。请先安装：npm i -g agent-browser（并运行 agent-browser install）。');
+  process.exit(2);
+}
+
+function ab(args, { input, timeout = 60000, quiet = false } = {}) {
+  // Windows 下 agent-browser 的原生可执行文件启动后台 daemon 后会继承 stdout 管道，
+  // 用管道捕获会一直等到超时；改为写入临时文件并忽略继承的句柄。
+  const tmp = path.join(os.tmpdir(), `glamis-ab-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
+  const fd = fs.openSync(tmp, 'w');
+  let r;
+  try {
+    r = spawnSync(AB_BIN, ['--session', SESSION, ...args], {
+      stdio: ['pipe', fd, fd], encoding: 'utf8', input, timeout,
+    });
+  } finally {
+    fs.closeSync(fd);
+  }
+  let out = '';
+  try { out = fs.readFileSync(tmp, 'utf8'); } catch { /* ignore */ }
+  try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+  if (r.error) {
+    if (r.error.code === 'ENOENT') {
+      console.error('未找到 agent-browser。请先安装：npm i -g agent-browser（并运行 agent-browser install）。');
+      process.exit(2);
+    }
+    fail(`agent-browser 调用失败: ${r.error.message}`);
+  }
+  if (r.status !== 0) { if (quiet) throw new Error('agent-browser 暂不可用'); fail(`agent-browser ${args[0]} 失败: ${out.trim().slice(0, 400)}`); }
+  return out;
+}
+
+function evalJs(script, quiet = false) {
+  const out = ab(['eval', '--json', '--stdin'], { input: script, quiet });
+  let parsed;
+  try { parsed = JSON.parse(out); } catch { if (quiet) throw new Error('eval 输出无法解析'); fail('无法解析 eval 输出: ' + out.slice(0, 200)); }
+  if (!parsed?.success) { if (quiet) throw new Error('eval 尚未可用'); fail('eval 执行失败: ' + JSON.stringify(parsed?.error)); }
+  return parsed.data?.result;
+}
+
+async function waitReady() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const ready = evalJs('!!(window.__game && window.__game.mapView && window.__game.worldProps)', true);
+      if (ready) return;
+    } catch { /* 页面还在加载 */ }
+    await sleep(500);
+  }
+  fail('游戏在 30 秒内未就绪');
+}
+
+const server = spawn(process.execPath, ['server.js', String(PORT)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+let serverLog = '';
+server.stdout.on('data', (d) => { serverLog += d; });
+server.stderr.on('data', (d) => { serverLog += d; });
+
+async function main() {
+  // 等待本地服务器响应
+  let up = false;
+  for (let i = 0; i < 30; i++) {
+    try { const r = await fetch(URL); if (r.ok) { up = true; break; } } catch { /* retry */ }
+    await sleep(200);
+  }
+  if (!up) fail('本地服务器未启动: ' + serverLog.slice(0, 300));
+
+  ab(['open', URL]);
+  await waitReady();
+
+  const setup = evalJs(`(() => {
+    window.__smokeErrors = [];
+    addEventListener('error', (e) => window.__smokeErrors.push(String(e.message || e.error)));
+    addEventListener('unhandledrejection', (e) => window.__smokeErrors.push('unhandledrejection: ' + (e.reason?.message || e.reason)));
+    return JSON.stringify({
+      ready: !!window.__game,
+      helpHidden: document.getElementById('help')?.classList.contains('hidden'),
+      tracked: window.__game.missions.getTracked()?.id || null,
+      props: window.__game.worldProps.props.length,
+      northPole: !!window.__game.worldProps.props.find(p => p.isNorthPole),
+      gpuHidden: document.getElementById('gpu')?.style.display === 'none',
+    });
+  })()`);
+  const s = JSON.parse(setup);
+  if (s.helpHidden !== true) fail('首屏帮助面板应默认收起: ' + setup);
+  if (s.tracked !== 'M01') fail('新档应自动追踪 M01: ' + setup);
+  if (s.props < 13 || !s.northPole) fail('世界任务物件未完整创建: ' + setup);
+  if (s.gpuHidden !== true) fail('正常模式应隐藏调试 GPU 信息: ' + setup);
+
+  // 地图打开/暂停/缩放
+  ab(['press', 'Tab']);
+  await sleep(300);
+  const map = JSON.parse(evalJs(`JSON.stringify({
+    open: window.__game.mapView.isOpen(), paused: window.__game.paused,
+    zoom: window.__game.mapView.zoom, view: !!window.__game.mapView.view,
+    hasRelief: !!window.__game.mapView._relief,
+  })`));
+  if (!map.open || !map.paused || !map.hasRelief) fail('地图打开/暂停/浮雕异常: ' + JSON.stringify(map));
+  ab(['press', 'Escape']);
+  await sleep(150);
+
+  // 解锁皮卡 → 切车 → 座舱（此前的 P0：皮卡 eye 数组导致相机 NaN 与主循环中断）→ 驾驶 → 4L
+  const switched = JSON.parse(evalJs(`(() => {
+    window.__game.completeMission('M03');
+    const ok = window.__game.switchVehicle('pickup');
+    window.__game.setCam(2);
+    return JSON.stringify({ ok, current: window.__game.slots.current, unlocked: window.__game.slots.isUnlocked('pickup') });
+  })()`));
+  if (!switched.ok || switched.current !== 'pickup' || !switched.unlocked) fail('北杆解锁/切车失败: ' + JSON.stringify(switched));
+  await sleep(700);
+  const cockpit = JSON.parse(evalJs(`JSON.stringify({
+    cam: window.__game.camera.position.toArray().map(v => Number.isFinite(v)),
+    dist: Number.isFinite(window.__game.camera.position.distanceTo(window.__game.car.pos)),
+    errors: window.__smokeErrors,
+  })`));
+  if (!cockpit.cam.every(Boolean) || !cockpit.dist || cockpit.errors.length) fail('皮卡座舱相机/主循环异常: ' + JSON.stringify(cockpit));
+
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })); true`);
+  await sleep(900);
+  const drove = JSON.parse(evalJs(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    return JSON.stringify({ speed: window.__game.car.speed, errors: window.__smokeErrors });
+  })()`));
+  if (!(drove.speed > 1)) fail('皮卡驾驶后速度未增加: ' + JSON.stringify(drove));
+  if (drove.errors.length) fail('驾驶过程中出现运行时错误: ' + JSON.stringify(drove.errors));
+  // 手刹减速到 15 km/h 以下后才能切换 4L
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); true`);
+  await sleep(1200);
+  const driven = JSON.parse(evalJs(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+    window.__game.toggleDriveMode();
+    return JSON.stringify({
+      speed: window.__game.car.speed,
+      mode: window.__game.slots.getDriveMode('pickup'),
+      errors: window.__smokeErrors,
+    });
+  })()`));
+  if (driven.mode !== '4L') fail('4H/4L 切换失败: ' + JSON.stringify(driven));
+  if (driven.errors.length) fail('切换过程中出现运行时错误: ' + JSON.stringify(driven.errors));
+  await sleep(500);
+
+  // 手动保存并刷新，确认任务状态、当前车辆、四驱模式读回
+  evalJs(`window.__game.saveNow(); true`);
+  ab(['open', URL]);
+  await waitReady();
+  const restored = JSON.parse(evalJs(`JSON.stringify({
+    m03: window.__game.missions.getStatus('M03'),
+    current: window.__game.slots.current,
+    mode: window.__game.slots.getDriveMode('pickup'),
+    tracked: window.__game.missions.getTracked()?.id || null,
+  })`));
+  if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L') fail('刷新读档未恢复状态: ' + JSON.stringify(restored));
+
+  console.log('SMOKE PASS:', JSON.stringify({ map, cockpit, drove, driven, restored }));
+}
+
+try {
+  await main();
+} catch (e) {
+  process.exitCode = 1;
+} finally {
+  try { ab(['close']); } catch { /* ignore */ }
+  try { server.kill(); } catch { /* ignore */ }
+}

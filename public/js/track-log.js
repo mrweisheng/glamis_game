@@ -1,23 +1,68 @@
-// Tire-track log: every rut any sandrail presses into the sand is kept as a
-// short segment record for 48 hours. The game server stores them (so they
-// survive restarts and every player sees them); the client keeps the tiles
-// near its cars and replays them into the visual rut map and the physics grid.
+// 本地车辙记录：沙地车压进沙里的每条车辙都按短线段记录保存。
+// 本次会话内保存在内存，并按 64 米地图块写入浏览器本地 IndexedDB，保留 48 小时；
+// 不联网、不写入服务端，换浏览器或清除站点数据后才会丢失。
 //
-// Record layout (16 floats):
+// 记录布局（16 个浮点数）：
 //  0 x0, 1 z0, 2 x1, 3 z1, 4 halfW, 5 bermW, 6 depth, 7 berm, 8 d0, 9 d1,
 //  10 paddle, 11 slip, 12 type (0 paddle, 1 ribbed front), 13 churn, 14 sink, 15 time (s since EPOCH)
 export const REC = 16;
-export const TILE = 64;                       // m
-export const KEEP_S = 48 * 3600;              // tracks last 48 hours
+export const TILE = 64;                       // 米
+export const KEEP_S = 48 * 3600;              // 车辙保留 48 小时
 export const EPOCH = Date.UTC(2026, 0, 1) / 1000;
 export const nowS = () => Date.now() / 1000 - EPOCH;
 export const tileKey = (tx, tz) => tx * 65536 + tz;
 
-const LOAD_R = 340;   // m around each local car: tiles kept loaded
-const DROP_R = 900;   // tiles farther than this from every car are released
+const LOAD_R = 340;   // 每辆本地车辆周围保持可用的地图块半径（米）
+const DB_NAME = 'glamis-tracks';
+const DB_STORE = 'tiles';
+const FLUSH_S = 2;    // 每隔几秒把改动的地图块写入本地存储
+
+function openDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let req;
+    try { req = indexedDB.open(DB_NAME, 1); } catch { resolve(null); return; }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'key' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+function idbGet(db, key) {
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+function idbPut(db, value) {
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).put(value);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    } catch { resolve(false); }
+  });
+}
+
+function idbDelete(db, key) {
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).delete(key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    } catch { resolve(false); }
+  });
+}
 
 class Tile {
-  constructor(tx, tz) { this.tx = tx; this.tz = tz; this.a = new Float32Array(REC * 64); this.n = 0; this.state = 0; this.reqT = 0; this.raster = false; }
+  constructor(tx, tz) { this.tx = tx; this.tz = tz; this.a = new Float32Array(REC * 64); this.n = 0; this.state = 0; this.raster = false; this.dirty = false; }
   push(r, o = 0) {
     if ((this.n + 1) * REC > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; }
     this.a.set(r.subarray ? r.subarray(o, o + REC) : r.slice(o, o + REC), this.n * REC); this.n++;
@@ -27,13 +72,15 @@ class Tile {
 export class TrackLog {
   constructor() {
     this.tiles = new Map();
-    this.outbox = [];          // our records not yet sent to the server
-    this.send = null;          // (Float32Array) => void, set by the net layer
-    this.request = null;       // ([[tx,tz],...]) => void
-    this.connected = false;
-    this.onRecords = null;     // (Float32Array, count) called for records from elsewhere
-    this.onTile = null;        // (tile) called when a tile's stored tracks arrive
-    this._sendT = 0;
+    this.onTile = null;        // (tile) 地图块可用时回调
+    this._checkT = 0;
+    this._flushT = 0;
+    this._hasIDB = typeof indexedDB !== 'undefined';
+    this._dbReady = openDb().then((db) => {
+      this._db = db;
+      if (db) this._pruneExpired(db);
+      return db;
+    });
   }
 
   _tile(tx, tz, create) {
@@ -44,39 +91,15 @@ export class TrackLog {
   }
   static tileOf(r, o = 0) { return [Math.floor((r[o] + r[o + 2]) * 0.5 / TILE), Math.floor((r[o + 1] + r[o + 3]) * 0.5 / TILE)]; }
 
-  // a segment one of our own cars just pressed (already drawn live)
+  // 本地车辆刚刚压出的一段车辙（已实时绘制）
   addOwn(r) {
     const [tx, tz] = TrackLog.tileOf(r);
-    this._tile(tx, tz, true).push(r);
-    this.outbox.push(r.slice ? r.slice() : Float32Array.from(r));
-  }
-
-  // records from another player (live broadcast)
-  addRemote(buf, o, count) {
-    for (let i = 0; i < count; i++) {
-      const p = o + i * REC;
-      const [tx, tz] = TrackLog.tileOf(buf, p);
-      const t = this._tile(tx, tz, false);
-      if (t && t.state === 2) t.push(buf, p);
-    }
-    this.onRecords?.(buf, o, count);
-  }
-
-  // stored tracks for one tile arrived from the server
-  receiveTile(tx, tz, buf, o, count) {
     const t = this._tile(tx, tz, true);
-    // keep our own records made after the request went out (not in the server's copy yet)
-    const keep = [];
-    for (let i = 0; i < t.n; i++) if (t.a[i * REC + 15] >= t.reqT - 2) keep.push(t.a.slice(i * REC, (i + 1) * REC));
-    t.n = 0;
-    if (t.a.length < (count + keep.length) * REC) t.a = new Float32Array((count + keep.length + 64) * REC);
-    t.a.set(buf.subarray(o, o + count * REC), 0); t.n = count;
-    for (const r of keep) t.push(r);
-    t.state = 2; t.raster = false;
-    this.onTile?.(t);
+    t.push(r);
+    t.dirty = true;
   }
 
-  // every records in tiles touching the rectangle
+  // 与矩形相交的地图块里的全部记录
   forEachIn(x0, z0, x1, z1, fn) {
     const m = 4;
     const tx0 = Math.floor((x0 - m) / TILE), tx1 = Math.floor((x1 + m) / TILE);
@@ -93,46 +116,102 @@ export class TrackLog {
     }
   }
 
-  // keep tiles around our cars loaded, release far ones, upload new records
+  // 保持车辆附近的地图块可用；首次进入的地图块从浏览器本地存储读取旧车辙
   update(dt, cars) {
-    this._sendT += dt;
-    if (this._sendT >= 0.5) {
-      this._sendT = 0;
-      if (this.connected && this.send && this.outbox.length) {
-        const n = Math.min(this.outbox.length, 2000);
-        const buf = new Float32Array(1 + n * REC);
-        buf[0] = 1;
-        for (let i = 0; i < n; i++) buf.set(this.outbox[i], 1 + i * REC);
-        this.outbox.splice(0, n);
-        this.send(buf);
-      } else if (!this.connected && this.outbox.length > 50000) this.outbox.splice(0, this.outbox.length - 50000);
-      const want = [], now = nowS();
-      for (const c of cars) {
-        const tx0 = Math.floor((c.x - LOAD_R) / TILE), tx1 = Math.floor((c.x + LOAD_R) / TILE);
-        const tz0 = Math.floor((c.z - LOAD_R) / TILE), tz1 = Math.floor((c.z + LOAD_R) / TILE);
-        for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) {
-          const t = this._tile(tx, tz, true);
-          if (t.state === 0 || (t.state === 1 && now - t.reqT > 10)) {
-            if (this.connected && this.request) { t.state = 1; t.reqT = now; want.push([tx, tz]); }
-            else if (t.state === 0) { t.state = 2; this.onTile?.(t); } // offline: tracks only live in this session
-          }
-        }
-      }
-      if (want.length) this.request(want);
-      // release tiles far from every car (the server still has them)
-      if (this.connected) for (const [k, t] of this.tiles) {
-        const cx = (t.tx + 0.5) * TILE, cz = (t.tz + 0.5) * TILE;
-        let near = false;
-        for (const c of cars) if (Math.abs(c.x - cx) < DROP_R && Math.abs(c.z - cz) < DROP_R) { near = true; break; }
-        if (!near && !this.outbox.some(r => Math.floor((r[0] + r[2]) * 0.5 / TILE) === t.tx && Math.floor((r[1] + r[3]) * 0.5 / TILE) === t.tz)) this.tiles.delete(k);
+    this._flushT += dt;
+    if (this._flushT >= FLUSH_S) { this._flushT = 0; this._flushDirty(); }
+    this._checkT += dt;
+    if (this._checkT < 0.5) return;
+    this._checkT = 0;
+    for (const c of cars) {
+      const tx0 = Math.floor((c.x - LOAD_R) / TILE), tx1 = Math.floor((c.x + LOAD_R) / TILE);
+      const tz0 = Math.floor((c.z - LOAD_R) / TILE), tz1 = Math.floor((c.z + LOAD_R) / TILE);
+      for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) {
+        const t = this._tile(tx, tz, true);
+        if (t.state !== 0) continue;
+        if (!this._hasIDB) { t.state = 2; this.onTile?.(t); continue; }
+        t.state = 1;
+        this._loadTile(t);
       }
     }
   }
 
-  // connection (re)established: fetch the stored tracks for everything loaded
-  setConnected(on) {
-    this.connected = on;
-    if (on) for (const t of this.tiles.values()) if (t.state !== 1) t.state = 0;
+  _loadTile(t) {
+    this._dbReady.then(async (db) => {
+      if (db) {
+        const rec = await idbGet(db, tileKey(t.tx, t.tz));
+        if (rec && rec.data) {
+          const stored = new Float32Array(rec.data);
+          const cut = nowS() - KEEP_S;
+          const keep = [];
+          for (let i = 0; i + REC <= stored.length; i += REC) if (stored[i + 15] >= cut) keep.push(stored.subarray(i, i + REC));
+          if (keep.length) {
+            const suffix = t.a.slice(0, t.n * REC);
+            const arr = new Float32Array((keep.length * REC) + suffix.length);
+            let o = 0;
+            for (const r of keep) { arr.set(r, o); o += REC; }
+            arr.set(suffix, o);
+            t.a = arr; t.n = keep.length + t.n;
+          }
+          if (keep.length * REC !== stored.length) t.dirty = true;
+        }
+      }
+      t.state = 2;
+      this.onTile?.(t);
+    });
+  }
+
+  // 每两秒把改动过的地图块写入本地 IndexedDB；只保存 48 小时内的记录
+  _flushDirty() {
+    if (!this._hasIDB) return;
+    const cut = nowS() - KEEP_S;
+    const jobs = [];
+    for (const t of this.tiles.values()) {
+      if (!t.dirty) continue;
+      t.dirty = false;
+      let j = 0;
+      for (let i = 0; i < t.n; i++) if (t.a[i * REC + 15] >= cut) { if (i !== j) t.a.copyWithin(j * REC, i * REC, (i + 1) * REC); j++; }
+      if (j !== t.n) { t.n = j; t.raster = false; }
+      jobs.push({ t, n: t.n });
+    }
+    if (!jobs.length) return;
+    this._dbReady.then(async (db) => {
+      if (!db) return;
+      let writes = 0;
+      for (const { t, n } of jobs) {
+        if (writes >= 8) break;
+        const key = tileKey(t.tx, t.tz);
+        if (!n) await idbDelete(db, key);
+        else await idbPut(db, { key, data: t.a.slice(0, n * REC).buffer });
+        writes++;
+      }
+    });
+  }
+
+  // 首次打开本地数据库时清理已过期地图块
+  _pruneExpired(db) {
+    try {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      const store = tx.objectStore(DB_STORE);
+      const req = store.openCursor();
+      const cut = nowS() - KEEP_S;
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) return;
+        const rec = cur.value;
+        const a = new Float32Array(rec.data || new ArrayBuffer(0));
+        let keep = 0;
+        for (let i = 0; i + REC <= a.length; i += REC) if (a[i + 15] >= cut) keep++;
+        if (!keep) cur.delete();
+        else if (keep * REC !== a.length) {
+          const out = new Float32Array(keep * REC);
+          let o = 0;
+          for (let i = 0; i + REC <= a.length; i += REC) if (a[i + 15] >= cut) { out.set(a.subarray(i, i + REC), o); o += REC; }
+          cur.update({ key: rec.key, data: out.buffer });
+        }
+        cur.continue();
+      };
+    } catch { /* 本地存储不可用时只保留会话内车辙 */ }
   }
 
   expire() {
@@ -141,7 +220,7 @@ export class TrackLog {
     for (const t of this.tiles.values()) {
       let j = 0;
       for (let i = 0; i < t.n; i++) if (t.a[i * REC + 15] >= cut) { if (i !== j) t.a.copyWithin(j * REC, i * REC, (i + 1) * REC); j++; }
-      if (j !== t.n) { t.n = j; changed = true; }
+      if (j !== t.n) { t.n = j; changed = true; t.dirty = true; }
     }
     return changed;
   }

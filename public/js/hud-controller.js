@@ -1,0 +1,85 @@
+// 驾驶 HUD 呈现：追踪任务、四驱状态、停车交互提示、速度/转速/雷达/提示消息。
+// 只读写 DOM 与雷达画布，状态由主程序传入，不写死键位字母。
+import * as THREE from 'three';
+import { fmt } from './text.js';
+import { DRIVE_MODE } from './drive-mode.js';
+import { PARKING_STATE } from './parking-interaction.js';
+
+const $ = (id) => document.getElementById(id);
+
+export function createHudController({ hud, radar, settings, missions, parking, vehicles, slots, getCar, keyLabel, radarOnDash, T, formatDistance }) {
+  let fpsAcc = 0, fpsN = 0;
+  let toastTimer = 0;
+  const _f = new THREE.Vector3();
+
+  function toast(text) {
+    const el = $('toast');
+    el.textContent = text;
+    el.style.opacity = 1;
+    toastTimer = 2.2;
+  }
+
+  function updateMissionHud(dt) {
+    const car = getCar();
+    const tracked = missions.getTracked();
+    if (tracked) {
+      const d = Math.hypot(car.pos.x - tracked.position.x, car.pos.z - tracked.position.z);
+      hud.setMission({ title: T(tracked.titleKey), objective: T(tracked.objectiveKey), distanceText: formatDistance(d) });
+    } else {
+      hud.setMission(null);
+    }
+    const slot = vehicles[slots.current];
+    if (slot.drive) {
+      const st = slot.drive.getState();
+      hud.setDriveMode({
+        mode: st.mode,
+        canToggle: st.canToggle,
+        hint: st.canToggle
+          ? `${keyLabel('driveMode')} · ${T(st.mode === DRIVE_MODE.LOW ? 'drive.hint4L' : 'drive.hint4H')}`
+          : fmt('{mode}：减速到 {max} km/h 以下再切换', { mode: st.mode, max: st.switchMaxKmh }),
+      });
+    } else {
+      hud.setDriveMode(null);
+    }
+    const ps = parking.getState();
+    if (!ps.target || ps.state === PARKING_STATE.FAR || ps.state === PARKING_STATE.IDLE || ps.state === PARKING_STATE.COMPLETED) {
+      hud.setInteraction(null);
+    } else if (ps.state === PARKING_STATE.TOO_FAST) {
+      hud.setInteraction({ text: fmt('停稳后可操作'), sub: fmt('减速到 {max} km/h 以下', { max: ps.target.stopSpeedKmh }), showBar: false });
+    } else if (ps.state === PARKING_STATE.READY) {
+      hud.setInteraction({ text: fmt('{key} {action}', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: fmt('移动车辆将取消'), showBar: false });
+    } else {
+      hud.setInteraction({
+        text: ps.target.id === 'M03' ? fmt('正在恢复北杆供电…') : fmt('正在操作… 保持车辆静止'),
+        sub: fmt('移动车辆将取消'),
+        showBar: true,
+        progress: ps.progress,
+      });
+    }
+    hud.update(dt);
+  }
+
+  function updateFrameHud(dt, car, bots) {
+    $('speed').textContent = Math.round(Math.abs(car.forwardSpeed) * 3.6);
+    $('gear').textContent = (car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : car.gear) + (car.autoTrans ? '' : 'M');
+    $('rpmbar').style.width = Math.min(100, car.rpm / 7500 * 100) + '%';
+    $('rpmbar').style.background = car.rpm > 7000 ? '#ff3b30' : '#ffb000';
+    $('rpm').textContent = Math.round(car.rpm / 10) * 10;
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' fps'; fpsAcc = 0; fpsN = 0; }
+    if (settings.radar && !radarOnDash() && (fpsN & 1) === 0) {
+      _f.set(0, 0, 1).applyQuaternion(car.quat);
+      const blips = bots.map(b => ({ x: b.car.pos.x, z: b.car.pos.z, color: '#' + new THREE.Color(b.tint).getHexString(), kind: 'bot' }));
+      const tracked = missions.getTracked();
+      if (tracked?.position) blips.push({ x: tracked.position.x, z: tracked.position.z, color: '#ff8a3c', kind: 'target' });
+      radar.draw({ x: car.pos.x, z: car.pos.z, fx: _f.x, fz: _f.z }, blips);
+      const vehicles = blips.filter(b => b.kind !== 'target');
+      const inRange = vehicles.filter(b => Math.hypot(b.x - car.pos.x, b.z - car.pos.z) <= radar.range).length;
+      const rng = radar.range >= 1000 ? fmt('{v} 公里', { v: radar.range / 1000 }) : fmt('{v} 米', { v: radar.range });
+      $('radarinfo').textContent = fmt('范围内 {n}/{total} · {range}', { n: inRange, total: vehicles.length, range: rng });
+    }
+    if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').style.opacity = 0; }
+  }
+
+  return { toast, updateMissionHud, updateFrameHud };
+}

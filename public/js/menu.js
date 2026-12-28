@@ -1,31 +1,31 @@
-// 暂停菜单（M / Esc / 手柄 Start）：继续、地图、任务/记录、车辆、存档槽、操作与重绑定、
+// 暂停菜单（M / Esc）：继续、地图、任务/记录、车辆、存档槽、操作与重绑定、
 // 画面/音频设置、脱困并回到最近稳定位置、帮助、退出到标题。
 // 正常玩法不提供 Teleport 页与景点传送入口；调试传送只保留在主程序的调试钩子里。
-// 所有控件支持鼠标、键盘与手柄焦点导航，滑块可按步进调整。
-import { ACTIONS, loadBindings, resetBindings, assign, keyName, padName, padPressed, RESERVED_KEYS } from './controls.js';
-import { tr, t as T, getLang, isZh } from './i18n.js';
+// 所有控件支持鼠标与键盘焦点导航，滑块可按步进调整。
+import { ACTIONS, loadBindings, resetBindings, assign, keyName, RESERVED_KEYS } from './controls.js';
+import { fmt } from './text.js';
 
 const KEY = 'glamis-settings-v1';
 
 export const DEFAULTS = {
-  lang: 'zh',
   quality: 'ultra', renderer: 'webgl', renderScale: 1, shadows: 'ultra', particles: 1,
   weather: 'clear', tod: 16.8, night: false, wind: 1,
   autoTrans: true, wheelieControl: true, steerAssist: true, steerSens: 1, volume: 0.8, camMode: 0, cockpitFov: 78, radarCockpit: 'hud', liveMirrors: true, driverArms: false, invertLook: false,
   car: 'pro',
   gravity: 9.81, grip: 1, softness: 1, sandTex: 'all',
   bloom: 'auto', heatHaze: 'auto', colorGrade: 'auto', scenery: 'auto',
-  // 单人正式模式默认关闭 AI 车与联机；两者只作为可选沙盒能力保留。
-  aiCount: 0, aiSkill: 1, sandboxOnline: false,
-  radar: true, radarRange: 600, labels: true, showHelp: true,
+  // 单人离线正式玩法默认关闭本地演示车辆；它只是可选沙盒能力，不影响任务、探索、解锁与存档。
+  aiCount: 0, aiSkill: 1,
+  radar: true, radarRange: 600, labels: true, showHelp: false,
 };
-
-// 联机沙盒开启时才会同步给其他玩家的世界设置；单人离线模式下不产生任何依赖。
-export const GLOBAL_KEYS = ['weather', 'tod', 'night', 'wind', 'gravity', 'grip', 'softness', 'wheelieControl', 'steerAssist', 'aiCount', 'aiSkill'];
 
 export function loadSettings() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { s = {}; }
+  // 旧版本遗留的多语言 / 联机字段：本项目只做单人离线中文，读取时直接丢弃。
+  delete s.lang; delete s.sandboxOnline;
+  // 帮助面板默认收起一次：新手看到的是紧凑提示，需要时再按 F1 展开，避免首屏被大面板遮住。
+  if (s.helpV !== 1) { s.showHelp = false; s.helpV = 1; }
   // the photo sand texture went from a test patch to the whole map
   if (s.sandTexV !== 2) { s.sandTex = 'all'; s.sandTexV = 2; }
   // the new GLX pro rail: start everyone in it once
@@ -34,76 +34,67 @@ export function loadSettings() {
   if (s.autoTransV !== 1) { s.autoTrans = true; s.autoTransV = 1; }
   // cockpit field of view: back to the wide 78 deg default
   if (s.cockpitFovV !== 3) { if (s.cockpitFov === undefined || [58, 68].includes(Number(s.cockpitFov))) s.cockpitFov = 78; s.cockpitFovV = 3; }
-  // 单人正式模式：AI 车默认关闭（一次性迁移，之后尊重玩家在沙盒区里的选择）
+  // 单人正式模式：本地演示车辆默认关闭（一次性迁移，之后尊重玩家在沙盒区里的选择）
   if (s.aiV !== 1) { s.aiCount = 0; s.aiV = 1; }
-  return { ...DEFAULTS, ...s, lang: getLang() };
+  return { ...DEFAULTS, ...s };
 }
 export function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ } }
 
 const fmtTod = (h) => {
   const tot = Math.round(h * 60), hh = Math.floor(tot / 60), mm = tot % 60;
-  if (isZh()) return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  const ap = hh >= 12 ? 'PM' : 'AM';
-  return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${ap}`;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 };
 
 // ---------- 操作与重绑定 ----------
 const CONTROLS_ITEMS = [
-  { key: 'autoTrans', label: 'Gearbox', type: 'choice', options: [[true, 'Automatic'], [false, 'Manual (Q / E)']], hint: 'In automatic, Q / E shift for a few seconds, then it goes back to automatic' },
-  { key: 'wheelieControl', label: 'Wheelie control', type: 'choice', options: [[true, 'On'], [false, 'Off (full send)']], hint: 'Key V' },
-  { key: 'steerAssist', label: 'Countersteer assist', type: 'choice', options: [[true, 'On'], [false, 'Off']], hint: 'Key G' },
-  { key: 'steerSens', label: 'Steering speed', type: 'range', min: 0.5, max: 1.8, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
-  { key: 'camMode', label: 'Camera', type: 'choice', options: [[0, 'Chase'], [1, 'Far'], [2, 'Cockpit'], [3, 'Hood'], [4, 'Side']], hint: 'Key C' },
-  { key: 'cockpitFov', label: 'Cockpit field of view', type: 'range', min: 60, max: 90, step: 1, fmt: v => T('set.cockpitFov.fmt', { v, h: Math.round(2 * Math.atan(Math.tan(v * Math.PI / 360) * 16 / 9) * 180 / Math.PI) }), hint: 'Vertical angle of the cockpit camera' },
-  { key: 'invertLook', label: 'Invert look up/down', type: 'choice', options: [[false, 'Off'], [true, 'On']] },
+  { key: 'autoTrans', label: '变速箱', type: 'choice', options: [[true, '自动挡'], [false, '手动挡（Q / E）']], hint: '自动挡下，Q / E 可临时换挡，几秒后自动恢复自动换挡' },
+  { key: 'wheelieControl', label: '防翘头控制', type: 'choice', options: [[true, '开启'], [false, '关闭（放开玩）']], hint: '按键 V' },
+  { key: 'steerAssist', label: '反打辅助', type: 'choice', options: [[true, '开启'], [false, '关闭']], hint: '按键 G' },
+  { key: 'steerSens', label: '转向速度', type: 'range', min: 0.5, max: 1.8, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+  { key: 'camMode', label: '视角', type: 'choice', options: [[0, '追尾'], [1, '远景'], [2, '座舱'], [3, '引擎盖'], [4, '侧面']], hint: '按键 C' },
+  { key: 'cockpitFov', label: '座舱视野', type: 'range', min: 60, max: 90, step: 1, fmt: v => fmt('{v}°（横向 {h}°）', { v, h: Math.round(2 * Math.atan(Math.tan(v * Math.PI / 360) * 16 / 9) * 180 / Math.PI) }), hint: '座舱视角的纵向视角范围' },
+  { key: 'invertLook', label: '反转上下视角', type: 'choice', options: [[false, '关闭'], [true, '开启']] },
   { type: 'keys', rows: [
-    ['Mouse', 'Drag to look around, scroll to zoom'], ['M or Esc', 'This menu (controller: Start)'],
-    ['Controller', 'Right stick looks around. Change any key or button below.'],
+    ['鼠标', '拖动鼠标环顾四周，滚轮缩放'], ['M 或 Esc', '打开此菜单'],
   ] },
   { type: 'bindings' },
 ];
 
-// ---------- 画面 / 音频 / 沙盒 ----------
+// ---------- 画面 / 音频 / 可选沙盒 ----------
 const SETTINGS_PAGE_ITEMS = [
-  { type: 'section', label: 'settings.video' },
-  { key: 'quality', label: 'Graphics preset', type: 'choice', options: [['ultra', 'Ultra (RTX 5090)'], ['high', 'High'], ['low', 'Low']], hint: 'Terrain detail and tire-track resolution. Reloads the game.', reload: true },
-  { key: 'renderer', label: 'Renderer', type: 'choice', options: [['webgl', 'WebGL 2'], ['webgpu', 'WebGPU (experimental)']], hint: 'WebGPU needs a recent Chrome or Edge; falls back to WebGL 2 by itself. Reloads the game.', reload: true },
-  { key: 'renderScale', label: 'Render resolution', type: 'range', min: 0.5, max: 2, step: 0.25, fmt: v => Math.round(v * 100) + '%', hint: 'Above 100% supersamples for the sharpest image.' },
-  { key: 'shadows', label: 'Shadows', type: 'choice', options: [['off', 'Off'], ['low', 'Low'], ['high', 'High'], ['ultra', 'Ultra']] },
-  { key: 'sandTex', label: 'Photo sand textures', type: 'choice', options: [['off', 'Off'], ['patch', 'Test patch at start'], ['all', 'Everywhere']], hint: 'Poly Haven scanned sand. Turn off for slower PCs.' },
-  { key: 'liveMirrors', label: 'Live mirrors (cockpit)', type: 'choice', options: [[true, 'On'], [false, 'Off']], hint: 'Real reflections in the rear-view mirrors. Turn off for more fps in the cockpit view.' },
-  { key: 'driverArms', label: 'Driver arms (cockpit)', type: 'choice', options: [[true, 'Show'], [false, 'Hide']], hint: 'The driver\'s arms and gloves on the steering wheel in the driver\'s seat view.' },
-  { key: 'scenery', label: 'Desert life', type: 'choice', options: [['auto', 'On'], [false, 'Off']], hint: 'Camps with RVs, flags and parked rails at Glamis Flats and Osborne Overlook' },
-  { key: 'bloom', label: 'Bloom (glow)', type: 'choice', options: [['auto', 'Auto'], [true, 'On'], [false, 'Off']], hint: 'Light bars, whips and lamps glow at night. Auto: on at Ultra and High' },
-  { key: 'heatHaze', label: 'Heat shimmer', type: 'choice', options: [['auto', 'Auto'], [true, 'On'], [false, 'Off']], hint: 'The far sand wavers in the midday heat' },
-  { key: 'colorGrade', label: 'Colour grading', type: 'choice', options: [['auto', 'Auto'], [true, 'On'], [false, 'Off']], hint: 'Warmer light, golden hour glow and a soft vignette' },
-  { key: 'particles', label: 'Sand and dust amount', type: 'range', min: 0.25, max: 2, step: 0.25, fmt: v => Math.round(v * 100) + '%' },
-  { key: 'weather', label: 'Weather', type: 'choice', options: [['clear', 'Clear'], ['hazy', 'Hazy'], ['cloudy', 'Partly cloudy'], ['overcast', 'Overcast'], ['windy', 'Windy'], ['sandstorm', 'Sandstorm']] },
-  { key: 'night', label: 'Night mode', type: 'choice', options: [[false, 'Off'], [true, 'On (moonlight, N for light bars)']], hint: 'Key T steps through the day into night' },
-  { key: 'tod', label: 'Time of day', type: 'range', min: 6.2, max: 19.4, step: 0.1, fmt: fmtTod, lazy: true },
-  { key: 'wind', label: 'Wind strength', type: 'range', min: 0, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
-  { type: 'section', label: 'settings.audio' },
-  { key: 'volume', label: 'Sound volume', type: 'range', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
-  { type: 'section', label: 'settings.gameplay' },
-  { key: 'radar', label: 'Radar', type: 'choice', options: [[true, 'On'], [false, 'Off']] },
-  { key: 'radarCockpit', label: 'Radar in the cockpit', type: 'choice', options: [['hud', 'Screen corner'], ['dash', 'Dash screen only']], hint: 'Cars with a dash GPS screen (GLX pro) always show the map there too' },
-  { key: 'radarRange', label: 'Radar range', type: 'choice', options: [[300, '300 m'], [600, '600 m'], [1200, '1.2 km'], [2500, '2.5 km']] },
-  { key: 'labels', label: 'Name tags', type: 'choice', options: [[true, 'On'], [false, 'Off']] },
-  { key: 'showHelp', label: 'Help panel', type: 'choice', options: [[true, 'On'], [false, 'Off']] },
-  { type: 'section', label: 'menu.sandbox' },
-  { key: 'aiCount', label: 'Computer sandrails', type: 'range', min: 0, max: 12, step: 1, fmt: v => String(v), hint: 'Optional sandbox: computer riders are off by default and never affect missions, exploration or saves.' },
-  { key: 'aiSkill', label: 'Computer driving', type: 'choice', options: [[0.75, 'Cruising'], [1, 'Normal'], [1.3, 'Aggressive']] },
-  { key: 'sandboxOnline', label: 'Online sandbox', type: 'choice', options: [[false, 'Off (single player)'], [true, 'On (shared world)']], hint: 'Optional sandbox: single-player progress is never written to or read from the network.' },
-  { key: 'gravity', label: 'Gravity', type: 'range', min: 1, max: 20, step: 0.01, fmt: v => `${v.toFixed(2)} m/s² · ${(v / 9.81).toFixed(2)} g`,
-    presets: [[1.62, 'Moon'], [3.71, 'Mars'], [9.81, 'Earth'], [14.7, '1.5 g']], hint: 'Arrow keys fine-tune by 0.01.' },
-  { key: 'softness', label: 'Sand softness', type: 'range', min: 0.4, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + '%', hint: 'How deep tires sink.' },
-  { key: 'grip', label: 'Sand grip', type: 'range', min: 0.5, max: 1.5, step: 0.01, fmt: v => Math.round(v * 100) + '%', hint: 'Lower lets the rails slide more.' },
+  { type: 'section', label: '画面' },
+  { key: 'quality', label: '画质预设', type: 'choice', options: [['ultra', '极高（RTX 5090）'], ['high', '高'], ['low', '低']], hint: '地形细节和车辙分辨率。切换后会重新加载游戏。', reload: true },
+  { key: 'renderer', label: '渲染器', type: 'choice', options: [['webgl', 'WebGL 2'], ['webgpu', 'WebGPU（实验性）']], hint: 'WebGPU 需要较新的 Chrome 或 Edge；不可用时会自动回退到 WebGL 2。切换后会重新加载游戏。', reload: true },
+  { key: 'renderScale', label: '渲染分辨率', type: 'range', min: 0.5, max: 2, step: 0.25, fmt: v => Math.round(v * 100) + '%', hint: '高于 100% 时启用超采样，画面更锐利。' },
+  { key: 'shadows', label: '阴影', type: 'choice', options: [['off', '关闭'], ['low', '低'], ['high', '高'], ['ultra', '极高']] },
+  { key: 'sandTex', label: '实拍沙地贴图', type: 'choice', options: [['off', '关闭'], ['patch', '起点测试区域'], ['all', '全图']], hint: 'Poly Haven 扫描的真实沙地贴图。低配电脑建议关闭。' },
+  { key: 'liveMirrors', label: '实时后视镜（座舱）', type: 'choice', options: [[true, '开启'], [false, '关闭']], hint: '后视镜中的真实反射画面。座舱视角卡顿时可关闭。' },
+  { key: 'driverArms', label: '车手手臂（座舱）', type: 'choice', options: [[true, '显示'], [false, '隐藏']], hint: '驾驶位视角中握着方向盘的手臂和手套。' },
+  { key: 'scenery', label: '沙漠营地场景', type: 'choice', options: [['auto', '开启'], [false, '关闭']], hint: '在 Glamis Flats 和 Osborne Overlook 显示房车、旗子和停放的沙地车' },
+  { key: 'bloom', label: '泛光（辉光）', type: 'choice', options: [['auto', '自动'], [true, '开启'], [false, '关闭']], hint: '夜间灯条、旗杆灯和车灯会发光。自动：极高和高画质下开启' },
+  { key: 'heatHaze', label: '热浪扭曲', type: 'choice', options: [['auto', '自动'], [true, '开启'], [false, '关闭']], hint: '正午高温下远处沙面会出现热浪扭曲' },
+  { key: 'colorGrade', label: '色彩分级', type: 'choice', options: [['auto', '自动'], [true, '开启'], [false, '关闭']], hint: '更暖的光线、黄金时刻光晕与柔和暗角' },
+  { key: 'particles', label: '沙尘粒子数量', type: 'range', min: 0.25, max: 2, step: 0.25, fmt: v => Math.round(v * 100) + '%' },
+  { key: 'weather', label: '天气', type: 'choice', options: [['clear', '晴朗'], ['hazy', '薄雾'], ['cloudy', '局部多云'], ['overcast', '阴天'], ['windy', '大风'], ['sandstorm', '沙尘暴']] },
+  { key: 'night', label: '夜间模式', type: 'choice', options: [[false, '关闭'], [true, '开启（月光，按 N 开灯条）']], hint: '按键 T 逐小时切换白天并进入夜晚' },
+  { key: 'tod', label: '时间', type: 'range', min: 6.2, max: 19.4, step: 0.1, fmt: fmtTod, lazy: true },
+  { key: 'wind', label: '风力', type: 'range', min: 0, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+  { type: 'section', label: '音频' },
+  { key: 'volume', label: '音量', type: 'range', min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+  { type: 'section', label: '游戏' },
+  { key: 'radar', label: '雷达', type: 'choice', options: [[true, '开启'], [false, '关闭']] },
+  { key: 'radarCockpit', label: '座舱内的雷达', type: 'choice', options: [['hud', '屏幕角落'], ['dash', '仅仪表屏']], hint: '带仪表 GPS 屏的车型（GLX pro）也会始终在那里显示地图' },
+  { key: 'radarRange', label: '雷达范围', type: 'choice', options: [[300, '300 米'], [600, '600 米'], [1200, '1.2 公里'], [2500, '2.5 公里']] },
+  { key: 'labels', label: '名字标签', type: 'choice', options: [[true, '开启'], [false, '关闭']] },
+  { key: 'showHelp', label: '帮助面板', type: 'choice', options: [[true, '开启'], [false, '关闭']] },
+  { type: 'section', label: '可选沙盒（不影响任务、探索与存档）' },
+  { key: 'aiCount', label: '本地演示车辆', type: 'range', min: 0, max: 12, step: 1, fmt: v => String(v), hint: '可选沙盒：本地演示车辆默认关闭，不影响任务、探索、解锁与存档。' },
+  { key: 'aiSkill', label: '本地演示驾驶风格', type: 'choice', options: [[0.75, '悠闲'], [1, '普通'], [1.3, '激进']] },
+  { key: 'gravity', label: '重力', type: 'range', min: 1, max: 20, step: 0.01, fmt: v => `${v.toFixed(2)} m/s² · ${(v / 9.81).toFixed(2)} g`,
+    presets: [[1.62, '月球'], [3.71, '火星'], [9.81, '地球'], [14.7, '1.5 g']], hint: '方向键可按 0.01 微调。' },
+  { key: 'softness', label: '沙地松软度', type: 'range', min: 0.4, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + '%', hint: '轮胎下陷的深度。' },
+  { key: 'grip', label: '沙地抓地力', type: 'range', min: 0.5, max: 1.5, step: 0.01, fmt: v => Math.round(v * 100) + '%', hint: '数值越低越容易侧滑。' },
 ];
-
-// 扁平导出，供主程序按 key 查找设置项（用来显示“某项被改了”的提示）。
-export const SETTINGS_ITEMS = [...CONTROLS_ITEMS, ...SETTINGS_PAGE_ITEMS];
-
-const PAGE_ORDER = ['root', 'missions', 'vehicles', 'saves', 'controls', 'settings', 'help'];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -123,8 +114,6 @@ export class Menu {
     this.capture = null;
     this.focusIndex = 0;
     this._pending = null;
-    this._padPrev = {};
-    this._padRaf = 0;
     this._status = '';
     addEventListener('keydown', (e) => this._onKey(e), true);
   }
@@ -138,8 +127,8 @@ export class Menu {
     const panel = el('div', 'menu-panel');
     const head = el('div', 'menu-head');
     head.append(el('div', 'menu-title', 'GLAMIS'));
-    head.append(el('div', 'menu-crumb', this.page === 'root' ? T('menu.title') : this._pageTitle(this.page)));
-    const close = el('button', 'menu-close', T('menu.continue'));
+    head.append(el('div', 'menu-crumb', this.page === 'root' ? fmt('暂停菜单') : this._pageTitle(this.page)));
+    const close = el('button', 'menu-close', fmt('继续'));
     close.type = 'button';
     close.onclick = () => { this._sound('back'); this.toggle(false); };
     head.append(close);
@@ -155,13 +144,13 @@ export class Menu {
 
   _pageTitle(page) {
     switch (page) {
-      case 'missions': return T('menu.missions');
-      case 'vehicles': return T('menu.vehicles');
-      case 'saves': return T('menu.slots');
-      case 'controls': return T('menu.controls');
-      case 'settings': return T('menu.settings');
-      case 'help': return T('menu.help');
-      default: return T('menu.title');
+      case 'missions': return fmt('任务/记录');
+      case 'vehicles': return fmt('车辆');
+      case 'saves': return fmt('存档槽');
+      case 'controls': return fmt('操作与重绑定');
+      case 'settings': return fmt('设置');
+      case 'help': return fmt('帮助');
+      default: return fmt('暂停菜单');
     }
   }
 
@@ -182,7 +171,7 @@ export class Menu {
     else if (page === 'settings') { for (const it of SETTINGS_PAGE_ITEMS) box.append(this.item(it)); }
     else if (page === 'help') box.append(this._helpPage());
     if (page !== 'root') {
-      const back = el('button', 'menu-opt', T('menu.back'));
+      const back = el('button', 'menu-opt', fmt('返回'));
       back.type = 'button';
       back.onclick = () => this._goto('root');
       const row = el('div', 'menu-actions');
@@ -191,7 +180,7 @@ export class Menu {
       row.append(ctl);
       box.append(row);
     }
-    box.append(el('div', 'menu-note', T('controls.hint')));
+    box.append(el('div', 'menu-note', fmt('方向键移动焦点；左右调整滑块；确认键选择；返回键返回上一级。')));
     return box;
   }
 
@@ -209,16 +198,16 @@ export class Menu {
     const list = el('div', 'menu-list');
     const api = this.api;
     const add = (label, sub, fn, opts) => list.append(this._listButton(label, sub, fn, opts));
-    add(T('menu.continue'), null, () => this.toggle(false));
-    add(T('menu.map'), T('map.paused'), () => { this.toggle(false); api.openMap?.(); });
-    add(T('menu.missions'), null, () => this._goto('missions'));
-    add(T('menu.vehicles'), null, () => this._goto('vehicles'));
-    add(T('menu.slots'), null, () => this._goto('saves'));
-    add(T('menu.controls'), null, () => this._goto('controls'));
-    add(T('menu.settings'), null, () => this._goto('settings'));
-    add(T('menu.recover'), T('recover.confirm'), (b) => this._confirm(b, T('menu.confirm'), () => { api.recover?.(); this.toggle(false); }));
-    add(T('menu.help'), null, () => this._goto('help'));
-    add(T('menu.quitTitle'), null, (b) => this._confirm(b, T('menu.confirm'), () => { api.quitToTitle?.(); }));
+    add(fmt('继续'), null, () => this.toggle(false));
+    add(fmt('地图'), fmt('地图打开时世界已暂停'), () => { this.toggle(false); api.openMap?.(); });
+    add(fmt('任务/记录'), null, () => this._goto('missions'));
+    add(fmt('车辆'), null, () => this._goto('vehicles'));
+    add(fmt('存档槽'), null, () => this._goto('saves'));
+    add(fmt('操作与重绑定'), null, () => this._goto('controls'));
+    add(fmt('设置'), null, () => this._goto('settings'));
+    add(fmt('脱困并回到最近稳定位置'), fmt('回到最近稳定位置？不会点亮新区域。'), (b) => this._confirm(b, fmt('确认'), () => { api.recover?.(); this.toggle(false); }));
+    add(fmt('帮助'), null, () => this._goto('help'));
+    add(fmt('退出到标题'), null, (b) => this._confirm(b, fmt('确认'), () => { api.quitToTitle?.(); }));
     return list;
   }
 
@@ -226,22 +215,22 @@ export class Menu {
     const box = el('div');
     const missions = this.api.getMissions?.() || [];
     const groups = [
-      ['mission.tabMain', missions.filter((m) => m.type === 'main' && m.status !== 'completed')],
-      ['mission.tabOptional', missions.filter((m) => m.type === 'optional' && m.status !== 'completed')],
-      ['mission.tabCompleted', missions.filter((m) => m.status === 'completed')],
+      ['主线', missions.filter((m) => m.type === 'main' && m.status !== 'completed')],
+      ['可选', missions.filter((m) => m.type === 'optional' && m.status !== 'completed')],
+      ['已完成', missions.filter((m) => m.status === 'completed')],
     ];
-    for (const [titleKey, items] of groups) {
-      box.append(el('div', 'menu-section', T(titleKey)));
+    for (const [title, items] of groups) {
+      box.append(el('div', 'menu-section', title));
       if (!items.length) {
-        box.append(el('div', 'menu-note', titleKey === 'mission.tabCompleted' ? T('mission.emptyCompleted') : T('mission.emptyOptional')));
+        box.append(el('div', 'menu-note', title === '已完成' ? fmt('还没有已完成的任务') : fmt('尚未发现新的可选任务')));
         continue;
       }
       const list = el('div', 'menu-list');
       for (const m of items) {
         const done = m.status === 'completed';
         const sub = done
-          ? T('mission.completedStatus')
-          : (m.tracked ? `${T('mission.trackedBadge')} · ${T('mission.untrack')}` : `${T('mission.available')} · ${T('mission.track')}`);
+          ? fmt('已完成')
+          : (m.tracked ? `${fmt('当前追踪')} · ${fmt('取消追踪')}` : `${fmt('可追踪')} · ${fmt('追踪此任务')}`);
         const b = this._listButton(m.title, sub, () => {
           if (m.tracked) this.api.untrackMission?.(m.id); else this.api.trackMission?.(m.id);
           this._render();
@@ -258,26 +247,26 @@ export class Menu {
   _vehiclesPage() {
     const box = el('div');
     const vehicles = this.api.getVehicles?.() || [];
-    box.append(el('div', 'menu-section', T('menu.vehicles')));
+    box.append(el('div', 'menu-section', fmt('车辆')));
     const list = el('div', 'menu-list');
     for (const v of vehicles) {
       const sub = v.current
-        ? T('vehicle.current')
-        : (v.unlocked ? T('vehicle.switch') : T('vehicle.pickup.locked'));
+        ? fmt('当前车辆')
+        : (v.unlocked ? fmt('切换车辆') : fmt('完成北杆通电解锁皮卡'));
       const b = this._listButton(v.name, sub, () => { this.api.switchVehicle?.(v.id); this._render(); }, { disabled: v.current || !v.unlocked });
       if (v.current) b.classList.add('on');
       list.append(b);
       if (v.desc) list.append(el('div', 'menu-note', v.desc));
       if (v.spec) list.append(el('div', 'menu-note', v.spec));
-      if (v.driveMode) list.append(el('div', 'menu-note', T('drive.mode.' + String(v.driveMode).toLowerCase())));
-      if (!v.unlocked) list.append(el('div', 'menu-note', T('map.vehicleLockedHint')));
+      if (v.driveMode) list.append(el('div', 'menu-note', v.driveMode === '4L' ? '低速四驱 4L' : '高速四驱 4H'));
+      if (!v.unlocked) list.append(el('div', 'menu-note', fmt('完成北杆通电解锁')));
     }
     box.append(list);
 
     const skins = this.api.getSkins?.() || [];
     if (skins.length) {
-      box.append(el('div', 'menu-section', T('vehicle.skin')));
-      box.append(el('div', 'menu-note', T('vehicle.skinHint')));
+      box.append(el('div', 'menu-section', fmt('沙地车涂装')));
+      box.append(el('div', 'menu-note', fmt('只改变外观，不改变物理规格')));
       const row = el('div', 'menu-actions');
       const ctl = el('div', 'menu-ctl');
       for (const skin of skins) {
@@ -300,37 +289,37 @@ export class Menu {
     for (const s of slots) {
       const row = el('div', 'menu-slot');
       const info = el('div', 'menu-slot-info');
-      info.append(el('strong', '', T('save.slotTitle', { n: s.slot }) + (s.slot === active ? ` · ${T('save.saved')}` : '')));
+      info.append(el('strong', '', fmt('存档 {n}', { n: s.slot }) + (s.slot === active ? ` · ${fmt('已保存')}` : '')));
       if (s.ok && s.summary) {
-        info.append(el('small', '', T('save.mainProgress', { done: s.summary.mainCompleted, total: s.summary.mainTotal })));
-        info.append(el('small', '', T('save.pickupStatus', { status: s.summary.pickupUnlocked ? T('save.unlocked') : T('save.locked') })));
-        info.append(el('small', '', T('save.currentVehicle', { vehicle: s.summary.currentVehicle === 'pickup' ? T('vehicle.pickup.name') : T('vehicle.sandrail.name') })));
-        info.append(el('small', '', T('save.playTime', { time: formatPlayTime(s.summary.playTimeSec) })));
-        info.append(el('small', '', T('save.lastSaved', { time: formatTimestamp(s.summary.savedAt) })));
+        info.append(el('small', '', fmt('主线 {done}/{total}', { done: s.summary.mainCompleted, total: s.summary.mainTotal })));
+        info.append(el('small', '', fmt('皮卡：{status}', { status: s.summary.pickupUnlocked ? fmt('已解锁') : fmt('未解锁') })));
+        info.append(el('small', '', fmt('当前车辆：{vehicle}', { vehicle: s.summary.currentVehicle === 'pickup' ? fmt('四驱越野皮卡') : fmt('沙地车') })));
+        info.append(el('small', '', fmt('游玩时间：{time}', { time: formatPlayTime(s.summary.playTimeSec) })));
+        info.append(el('small', '', fmt('最后保存：{time}', { time: formatTimestamp(s.summary.savedAt) })));
       } else if (s.empty) {
-        info.append(el('small', '', T('save.empty')));
+        info.append(el('small', '', fmt('空存档')));
       } else {
-        info.append(el('small', '', T(s.reason === 'save.incompatible' ? 'save.incompatible' : 'save.corrupt')));
+        info.append(el('small', '', s.reason === 'save.incompatible' ? '存档版本较新，已安全返回主菜单' : '存档无法读取，已安全返回主菜单'));
       }
       row.append(info);
 
       const ctl = el('div', 'menu-ctl');
-      const newBtn = el('button', 'menu-opt', T('save.newGame'));
+      const newBtn = el('button', 'menu-opt', fmt('新建游戏'));
       newBtn.type = 'button';
-      newBtn.onclick = () => this._confirm(newBtn, s.ok && !s.empty ? T('save.overwriteConfirm') : T('menu.confirm'), () => { this.api.newGame?.(s.slot); });
-      const loadBtn = el('button', 'menu-opt', T('save.read'));
+      newBtn.onclick = () => this._confirm(newBtn, s.ok && !s.empty ? fmt('覆盖此存档？') : fmt('确认'), () => { this.api.newGame?.(s.slot); });
+      const loadBtn = el('button', 'menu-opt', fmt('读取'));
       loadBtn.type = 'button';
       loadBtn.disabled = !(s.ok && !s.empty);
       loadBtn.onclick = () => { this.api.loadSlot?.(s.slot); };
-      const resetBtn = el('button', 'menu-opt', T('save.reset'));
+      const resetBtn = el('button', 'menu-opt', fmt('重置'));
       resetBtn.type = 'button';
       resetBtn.disabled = s.empty;
-      resetBtn.onclick = () => this._confirm(resetBtn, T('save.resetConfirm'), () => { this.api.resetSlot?.(s.slot); this._render(); });
+      resetBtn.onclick = () => this._confirm(resetBtn, fmt('重置此存档？重置后任务与探索进度将清空。'), () => { this.api.resetSlot?.(s.slot); this._render(); });
       ctl.append(newBtn, loadBtn, resetBtn);
       row.append(ctl);
       box.append(row);
     }
-    box.append(el('div', 'menu-note', T('save.noSlots')));
+    box.append(el('div', 'menu-note', fmt('没有可用存档槽')));
     return box;
   }
 
@@ -344,25 +333,25 @@ export class Menu {
       keys.append(row);
     }
     box.append(keys);
-    box.append(el('div', 'menu-note', T('help.menuClean')));
+    box.append(el('div', 'menu-note', fmt('暂停菜单：地图、任务、车辆、存档、操作、设置')));
     return box;
   }
 
   // ---------- 设置项 ----------
   item(it) {
-    if (it.type === 'section') return el('div', 'menu-section', T(it.label));
+    if (it.type === 'section') return el('div', 'menu-section', it.label);
     if (it.type === 'actions') {
       const box = el('div', 'menu-actions');
-      if (it.label) box.append(el('div', 'menu-label', tr(it.label)));
+      if (it.label) box.append(el('div', 'menu-label', it.label));
       const grid = el('div', 'menu-ctl');
       for (const [id, text] of it.list) {
-        const b = el('button', 'menu-opt', tr(text));
+        const b = el('button', 'menu-opt', text);
         b.type = 'button';
         b.onclick = () => this.api.onAction?.(it.key, id);
         grid.append(b);
       }
       box.append(grid);
-      if (it.hint) box.append(el('small', '', tr(it.hint)));
+      if (it.hint) box.append(el('small', '', it.hint));
       return box;
     }
     if (it.type === 'bindings') return this.bindingsTable();
@@ -370,19 +359,19 @@ export class Menu {
       const box = el('div', 'menu-keys');
       for (const [k, d] of it.rows) {
         const row = el('div', 'menu-keyrow');
-        row.append(el('b', '', tr(k)), el('span', '', tr(d)));
+        row.append(el('b', '', k), el('span', '', d));
         box.append(row);
       }
       return box;
     }
     const row = el('div', 'menu-row');
-    const lab = el('div', 'menu-label', tr(it.label));
-    if (it.hint) lab.append(el('small', '', tr(it.hint)));
+    const lab = el('div', 'menu-label', it.label);
+    if (it.hint) lab.append(el('small', '', it.hint));
     row.append(lab);
     const ctl = el('div', 'menu-ctl');
     if (it.type === 'choice') {
       const btns = it.options.map(([v, text]) => {
-        const b = el('button', 'menu-opt', tr(text));
+        const b = el('button', 'menu-opt', text);
         b.type = 'button';
         b.onclick = () => this.set(it, v);
         ctl.append(b);
@@ -397,7 +386,7 @@ export class Menu {
       inp.onchange = () => this.set(it, +inp.value);
       ctl.append(inp, val);
       const pbtns = (it.presets || []).map(([v, text]) => {
-        const b = el('button', 'menu-opt', tr(text));
+        const b = el('button', 'menu-opt', text);
         b.type = 'button';
         b.onclick = () => this.set(it, v);
         return [v, b];
@@ -420,26 +409,26 @@ export class Menu {
   // ---------- 按键重绑定 ----------
   bindingsTable() {
     const box = el('div', 'menu-binds');
-    box.append(el('div', 'menu-bindnote', tr('Click a box, then press the key or controller button for it. Backspace clears it, Esc cancels. M, Esc and Start always open this menu.')));
+    box.append(el('div', 'menu-bindnote', '先点击一个方框，再按下想绑定的按键。Backspace 清除，Esc 取消。M 和 Esc 始终保留用于打开菜单。'));
     const table = el('div', 'menu-bindgrid');
     this.bindBtns = [];
-    for (const h of ['Action', 'Key', 'Second key', 'Controller', 'Second controller']) table.append(el('div', 'menu-bindhead', tr(h)));
+    for (const h of ['动作', '按键', '备用按键']) table.append(el('div', 'menu-bindhead', h));
     let group = null;
     for (const a of ACTIONS) {
-      if (a.group !== group) { group = a.group; table.append(el('div', 'menu-bindgroup', tr(group))); }
-      table.append(el('div', 'menu-bindlabel', tr(a.label)));
-      for (const [kind, slot] of [['keys', 0], ['keys', 1], ['pad', 0], ['pad', 1]]) {
+      if (a.group !== group) { group = a.group; table.append(el('div', 'menu-bindgroup', group)); }
+      table.append(el('div', 'menu-bindlabel', a.label));
+      for (const slot of [0, 1]) {
         const b = el('button', 'menu-bind');
         b.type = 'button';
-        b.onclick = () => this._startCapture(a.id, kind, slot, b);
+        b.onclick = () => this._startCapture(a.id, slot, b);
         table.append(b);
-        this.bindBtns.push({ id: a.id, kind, slot, b });
+        this.bindBtns.push({ id: a.id, slot, b });
       }
     }
     const foot = el('div', 'menu-ctl');
-    const reset = el('button', 'menu-opt', tr('Reset all to defaults'));
+    const reset = el('button', 'menu-opt', '恢复默认按键');
     reset.type = 'button';
-    reset.onclick = () => { this._stopCapture(); resetBindings(this.bindings); this._refreshBinds(); this.status.textContent = T('bind.resetDone'); this.onBindings?.(); };
+    reset.onclick = () => { this._stopCapture(); resetBindings(this.bindings); this._refreshBinds(); this.status.textContent = fmt('已恢复默认按键。'); this.onBindings?.(); };
     this.status = el('small', 'menu-bindstatus', this._status);
     foot.append(reset, this.status);
     box.append(table, foot);
@@ -449,46 +438,32 @@ export class Menu {
 
   _refreshBinds() {
     if (!this.bindBtns) return;
-    for (const { id, kind, slot, b } of this.bindBtns) {
-      const code = this.bindings[id][kind][slot];
-      b.textContent = kind === 'keys' ? keyName(code) : padName(code);
+    for (const { id, slot, b } of this.bindBtns) {
+      const code = this.bindings[id].keys[slot];
+      b.textContent = keyName(code);
       b.classList.toggle('empty', !code);
       b.classList.remove('wait');
     }
   }
 
-  _startCapture(id, kind, slot, btn) {
+  _startCapture(id, slot, btn) {
     this._stopCapture();
-    this.capture = { id, kind, slot, btn, armed: false, rest: {} };
+    this.capture = { id, slot, btn };
     btn.classList.add('wait');
-    btn.textContent = kind === 'keys' ? T('bind.captureKey') : T('bind.capturePad');
+    btn.textContent = fmt('请按键…');
     if (this.status) this.status.textContent = '';
-    if (kind === 'pad') {
-      const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
-      for (const gp of pads) if (gp) this.capture.rest[gp.index] = [...gp.axes];
-      if (!pads.some(Boolean) && this.status) this.status.textContent = T('bind.noPad');
-      const poll = () => {
-        const c = this.capture;
-        if (!c || c.btn !== btn) return;
-        const code = padPressed(navigator.getGamepads ? [...navigator.getGamepads()] : [], c.rest);
-        if (!code) c.armed = true; // wait until everything is released first
-        else if (c.armed) { this._finish(code); return; }
-        requestAnimationFrame(poll);
-      };
-      requestAnimationFrame(poll);
-    }
   }
 
   _stopCapture() { if (this.capture) { this.capture = null; this._refreshBinds(); } }
 
   _finish(code) {
-    const { id, kind, slot } = this.capture;
+    const { id, slot } = this.capture;
     this.capture = null;
-    const moved = assign(this.bindings, id, kind, slot, code);
+    const moved = assign(this.bindings, id, slot, code);
     this._refreshBinds();
-    const name = code ? (kind === 'keys' ? keyName(code) : padName(code)) : null;
-    const label = (x) => tr(ACTIONS.find(a => a.id === x)?.label);
-    this._status = !code ? T('bind.cleared') : moved && moved !== id ? T('bind.taken', { name, action: label(id), other: label(moved) }) : T('bind.set', { name, action: label(id) });
+    const name = code ? keyName(code) : null;
+    const label = (x) => ACTIONS.find(a => a.id === x)?.label;
+    this._status = !code ? fmt('已清除。') : moved && moved !== id ? fmt('{name} 现在用于“{action}”（已从“{other}”移除）。', { name, action: label(id), other: label(moved) }) : fmt('已为“{action}”绑定 {name}。', { name, action: label(id) });
     if (this.status) this.status.textContent = this._status;
     this.onBindings?.();
   }
@@ -497,10 +472,9 @@ export class Menu {
     const c = this.capture;
     if (!c || !this.open) return false;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (e.code === 'Escape') { this._stopCapture(); if (this.status) this.status.textContent = T('bind.cancelled'); return true; }
-    if (c.kind !== 'keys') return true;
+    if (e.code === 'Escape') { this._stopCapture(); if (this.status) this.status.textContent = fmt('已取消。'); return true; }
     if (e.code === 'Backspace' || e.code === 'Delete') { this._finish(null); return true; }
-    if (RESERVED_KEYS.includes(e.code)) { if (this.status) this.status.textContent = T('bind.reserved'); return true; }
+    if (RESERVED_KEYS.includes(e.code)) { if (this.status) this.status.textContent = fmt('M 和 Esc 已保留用于打开菜单，请选择其他按键。'); return true; }
     this._finish(e.code);
     return true;
   }
@@ -600,27 +574,6 @@ export class Menu {
     if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
   }
 
-  _pollPad() {
-    if (!this.open) { this._padRaf = 0; return; }
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const gp of pads) {
-      if (!gp) continue;
-      const prev = this._padPrev[gp.index] || (this._padPrev[gp.index] = {});
-      const down = (i) => !!gp.buttons[i]?.pressed;
-      const axis = (i) => (Math.abs(gp.axes[i] || 0) > 0.6 ? Math.sign(gp.axes[i]) : 0);
-      const edge = (name, now) => { const was = prev[name]; prev[name] = now; return now && !was; };
-      if (edge('up', down(12) || axis(1) < 0)) this._move(-1);
-      if (edge('down', down(13) || axis(1) > 0)) this._move(1);
-      if (edge('left', down(14) || axis(0) < 0)) { if (!this._adjust(-1)) this._move(-1); }
-      if (edge('right', down(15) || axis(0) > 0)) { if (!this._adjust(1)) this._move(1); }
-      if (edge('confirm', down(0))) this._activate();
-      if (edge('back', down(1))) this._back();
-      if (edge('prevPage', down(4))) this._goto(PAGE_ORDER[Math.max(0, PAGE_ORDER.indexOf(this.page) - 1)]);
-      if (edge('nextPage', down(5))) this._goto(PAGE_ORDER[Math.min(PAGE_ORDER.length - 1, PAGE_ORDER.indexOf(this.page) + 1)]);
-    }
-    this._padRaf = requestAnimationFrame(() => this._pollPad());
-  }
-
   set(it, v) {
     if (this.s[it.key] === v) return;
     this.s[it.key] = v;
@@ -629,7 +582,7 @@ export class Menu {
     this.onChange(it.key, v, it);
   }
 
-  // external change (hotkey / another player) -> keep the menu in sync
+  // external change (hotkey) -> keep the menu in sync
   refresh(key) {
     if (key) this.controls.get(key)?.();
     else for (const f of this.controls.values()) f();
@@ -645,7 +598,6 @@ export class Menu {
       this.page = 'root';
       this.focusIndex = 0;
       this._render();
-      if (!this._padRaf) this._padRaf = requestAnimationFrame(() => this._pollPad());
     }
     return this.open;
   }
@@ -659,5 +611,5 @@ export function formatPlayTime(seconds) {
 
 export function formatTimestamp(ms) {
   if (!Number.isFinite(ms)) return '-';
-  try { return new Date(ms).toLocaleString(isZh() ? 'zh-CN' : 'en-US', { hour12: false }); } catch { return String(ms); }
+  try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }); } catch { return String(ms); }
 }
