@@ -161,6 +161,12 @@ export class Menu {
     this._render();
   }
 
+  // 从标题页或主程序直接打开指定菜单页
+  openPage(page = 'root') {
+    this.toggle(true);
+    if (page !== 'root') this._goto(page);
+  }
+
   _buildPage(page) {
     const box = el('div');
     if (page === 'root') box.append(this._rootPage());

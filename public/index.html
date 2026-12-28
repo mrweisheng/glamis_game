@@ -9,7 +9,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; }
   canvas { display: block; }
   #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    background: radial-gradient(ellipse at 50% 120%, #c9925a 0%, #5a3a22 45%, #120b07 100%); transition: opacity 1s; z-index: 10; }
+    background: radial-gradient(ellipse at 50% 120%, #c9925a 0%, #5a3a22 45%, #120b07 100%); transition: opacity 1s; z-index: 30; }
   #loading.done { opacity: 0; pointer-events: none; }
   #loading h1 { margin: 0; font-size: 44px; letter-spacing: 6px; font-weight: 800; text-shadow: 0 4px 30px #000; }
   #loading p { margin: 0; opacity: .8; }
@@ -137,6 +137,23 @@
   .menu-note { font-size: 12px; opacity: .7; margin-top: 10px; }
   /* 焦点描边：键盘导航必须明显可见 */
   .menu-focus.focus, .menu-panel button:focus-visible, .menu-panel input:focus-visible, .map-item.focus { outline: 2px solid #ffcf7a; outline-offset: 2px; }
+
+  /* 标题页：世界在背后预加载并暂停 */
+  #title { position: fixed; inset: 0; z-index: 12; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(ellipse at 50% 115%, rgba(120,76,40,.7) 0%, rgba(26,17,10,.86) 48%, rgba(8,5,3,.94) 100%); text-align: center; }
+  #title.open { display: flex; }
+  body.title-open #hud, body.title-open #mission-hud, body.title-open #drive-hud, body.title-open #radarwrap, body.title-open #help, body.title-open #players, body.title-open #topleft, body.title-open #toast, body.title-open #interact, body.title-open #banner, body.title-open #record-card { opacity: 0; pointer-events: none; }
+  #title h1 { margin: 0; font-size: 64px; letter-spacing: 10px; font-weight: 900; line-height: 1; text-shadow: 0 6px 40px rgba(0,0,0,.7); }
+  #title h2 { margin: 4px 0 0; font-size: 24px; letter-spacing: 8px; font-weight: 600; color: #ffcf7a; }
+  #title .subtitle { margin: 0; font-size: 13px; letter-spacing: 2px; opacity: .75; }
+  #title-slot { margin-top: 18px; padding: 8px 18px; border-radius: 999px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,207,122,.22); font-size: 13px; opacity: .92; }
+  #title-slot.hidden { display: none; }
+  #title-actions { display: flex; gap: 12px; margin-top: 12px; }
+  #title button { font: inherit; font-weight: 700; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,207,122,.35); border-radius: 10px; padding: 12px 30px; cursor: pointer; letter-spacing: 2px; }
+  #title button:hover { background: rgba(255,207,122,.18); }
+  #title-continue { background: #c8430f !important; border-color: #ff7a3c !important; }
+  #title-continue:hover { background: #df551e !important; }
+  #title .hint { margin-top: 10px; font-size: 12px; opacity: .55; letter-spacing: 1px; }
   @media (max-width: 640px) { .menu-bindgrid { grid-template-columns: 1fr 1fr; } .menu-bindhead { display: none; } .menu-bindlabel { grid-column: 1 / -1; } }
   @media (max-width: 640px) { .menu-keys { grid-template-columns: 1fr; } .menu-label { width: 100%; } #map-side { width: 100%; max-width: none; } }
 </style>
@@ -147,6 +164,17 @@
 <body>
 <canvas id="fx"></canvas>
 <div id="loading"><h1>GLAMIS</h1><p>加利福尼亚州 · 帝国沙丘</p><p id="loading-status">正在启动…</p></div>
+<div id="title" class="open">
+  <h1>GLAMIS</h1>
+  <h2>沙丘越野</h2>
+  <p class="subtitle">真实格拉米斯沙丘 · 单人离线探索</p>
+  <div id="title-slot" class="hidden"></div>
+  <div id="title-actions">
+    <button id="title-continue" type="button">继续游戏</button>
+    <button id="title-saves" type="button">存档槽</button>
+  </div>
+  <div class="hint">按 Enter 或空格开始 · M 打开暂停菜单</div>
+</div>
 <div id="topleft"><div id="gpu"></div><div id="fps"></div><div id="players"></div></div>
 <div id="hud">
   <div><span id="speed">0</span><span class="unit">km/h</span></div>

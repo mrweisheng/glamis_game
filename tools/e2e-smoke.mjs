@@ -102,6 +102,19 @@ async function main() {
   ab(['open', URL]);
   await waitReady();
 
+  // 标题页：应显示当前存档摘要，按 Enter 进入游戏
+  const title = JSON.parse(evalJs(`JSON.stringify({
+    open: window.__game.titleScreen.isOpen(),
+    overlay: document.getElementById('title').classList.contains('open'),
+    summary: document.getElementById('title-slot').textContent,
+    paused: window.__game.paused,
+  })`));
+  if (!title.open || !title.overlay || !title.paused) fail('标题页未正常显示/暂停: ' + JSON.stringify(title));
+  ab(['press', 'Enter']);
+  await sleep(350);
+  const entered = evalJs(`!window.__game.titleScreen.isOpen() && !document.getElementById('title').classList.contains('open') && !window.__game.paused`);
+  if (!entered) fail('标题页 Enter 未能进入游戏');
+
   const setup = evalJs(`(() => {
     window.__smokeErrors = [];
     addEventListener('error', (e) => window.__smokeErrors.push(String(e.message || e.error)));
@@ -201,7 +214,16 @@ async function main() {
   })`));
   if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L') fail('刷新读档未恢复状态: ' + JSON.stringify(restored));
 
-  console.log('SMOKE PASS:', JSON.stringify({ map, nearMission, m01, cockpit, drove, driven, restored }));
+  // 退出到标题：应回到标题页并可再次进入
+  evalJs(`window.__game.menu.api.quitToTitle(); true`);
+  await sleep(300);
+  const backToTitle = evalJs(`window.__game.titleScreen.isOpen() && window.__game.paused`);
+  if (!backToTitle) fail('退出到标题未显示标题页或世界未暂停');
+  ab(['press', 'Enter']);
+  await sleep(250);
+  if (evalJs(`window.__game.titleScreen.isOpen()`)) fail('从标题页再次进入失败');
+
+  console.log('SMOKE PASS:', JSON.stringify({ title, map, nearMission, m01, cockpit, drove, driven, restored }));
 }
 
 try {

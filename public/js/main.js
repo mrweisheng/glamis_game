@@ -19,7 +19,8 @@ import { createHudController } from './hud-controller.js';
 import { createEnvironment } from './environment.js';
 import { createWorldProps } from './world-props.js';
 import { createVehicleAssets } from './vehicle-assets.js';
-import { Menu, loadSettings, saveSettings } from './menu.js';
+import { Menu, loadSettings, saveSettings, formatPlayTime } from './menu.js';
+import { createTitleScreen } from './title-screen.js';
 import { CARS, CAR_IDS, GltfSandrail } from './gltf-sandrail.js';
 import { t as T, fmt } from './text.js';
 import { createDriveModeController, DRIVE_MODE, isDriveModeSupported } from './drive-mode.js';
@@ -670,7 +671,7 @@ async function main() {
     onSound: (kind) => sfx.play('ui.' + kind),
     openMap: () => toggleMap(true),
     recover,
-    quitToTitle: () => { saveNow(); location.reload(); },
+    quitToTitle: () => { saveNow(); menu.toggle(false); mapView.close(); keys.clear(); titleScreen.show(); },
     getMissions: () => visibleMissions(),
     trackMission: (id) => { missions.track(id); saveNow(); },
     untrackMission: () => { missions.untrack(); saveNow(); },
@@ -722,10 +723,30 @@ async function main() {
   }
   worldProps.sync();
   persistence.startAutosave();
+  const titleScreen = createTitleScreen({
+    root: $('title'),
+    getSummary: () => {
+      const s = saveManager.listSlots().find((x) => x.slot === persistence.activeSlot);
+      if (!s) return '';
+      if (s.ok && s.summary) {
+        return fmt('存档 {n} · 主线 {done}/{total} · {vehicle} · 游玩 {time}', {
+          n: s.slot, done: s.summary.mainCompleted, total: s.summary.mainTotal,
+          vehicle: s.summary.pickupUnlocked ? fmt('皮卡已解锁') : fmt('沙地车'),
+          time: formatPlayTime(s.summary.playTimeSec),
+        });
+      }
+      if (s.empty) return fmt('存档 {n} · 空存档', { n: s.slot });
+      return fmt('存档 {n} · {reason}', { n: s.slot, reason: s.reason === 'save.incompatible' ? fmt('版本较新') : fmt('无法读取') });
+    },
+    onSound: (kind) => sfx.play('ui.' + kind),
+    onContinue: () => { audio.start(); keys.clear(); },
+    onSaves: () => { audio.start(); keys.clear(); menu.openPage('saves'); },
+  });
+  titleScreen.show();
   addEventListener('pagehide', () => saveNow());
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
-  const worldPaused = () => menu.open || mapView.isOpen();
+  const worldPaused = () => titleScreen.isOpen() || menu.open || mapView.isOpen();
 
   // ---- 每帧系统更新 ----
   function updateSystems(dt) {
@@ -961,7 +982,7 @@ async function main() {
     tlog, ruts, templates, bots, menu, settings, setSetting, weather, radar, camera, renderer, scene, terrain, deform, particles, setSun, input, keys, sun, sky, hemi, sunDir,
     setCam: (m) => cameraCtrl.setMode(m), setOrbit: (y, p, d) => cameraCtrl.setOrbit(y, p, d),
     // 新增系统：双车状态槽、任务、探索、停车交互、存档、地图、HUD 与音频
-    slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldProps, worldSurface: (id) => vehicles[id].surface,
+    slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldProps, titleScreen, worldSurface: (id) => vehicles[id].surface,
     sfx, nodePulse,
     switchVehicle, toggleDriveMode, toggleMap, recover, flipUpright, saveNow, completeMission,
     get activeSlot() { return persistence.activeSlot; }, get playTimeSec() { return playTimeSec; },
