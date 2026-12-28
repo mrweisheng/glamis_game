@@ -18,6 +18,7 @@ import { createDebugTeleport } from './debug-teleport.js';
 import { createHudController } from './hud-controller.js';
 import { createEnvironment } from './environment.js';
 import { createWorldProps } from './world-props.js';
+import { createLandmarks } from './landmarks.js';
 import { createVehicleAssets } from './vehicle-assets.js';
 import { Menu, loadSettings, saveSettings, formatPlayTime } from './menu.js';
 import { createTitleScreen } from './title-screen.js';
@@ -152,6 +153,7 @@ async function main() {
   // scenery: bushes on the flats, camps with RVs and parked rails at Glamis Flats and Osborne Overlook
   const SCN = { ultra: { budget: 3500, radius: 550, shadows: true, parked: 3 }, high: { budget: 2500, radius: 420, shadows: true, parked: 2 }, low: { budget: 1000, radius: 260, shadows: false, parked: 0 } }[qName];
   const scenery = new Scenery(scene, terrainData, SCN);
+  const landmarks = createLandmarks({ scene, terrainData, spawn: SPAWN, spawnYaw: bestYaw });
   const parkedModel = (k) => { const ready = BOT_CARS.filter(id => templates[id]); return ready.length ? new GltfSandrail(templates[ready[(k + 3) % ready.length]]).root : null; };
   scenery.buildCamps(terrainData.meta, parkedModel);
   scenery.setEnabled(settings.scenery !== false);
@@ -950,6 +952,7 @@ async function main() {
     // HUD
     hudCtrl.updateFrameHud(dt, car, bots);
     worldProps.update(dt);
+    landmarks.update(dt);
     if (model.live) {
       _f.set(0, 0, 1).applyQuaternion(car.quat);
       model.live.update({ dt, speed: car.forwardSpeed, gear: car.gear, rpm: car.rpm, throttle: car.throttleEff || 0, pos: car.pos, fwd: _f, tod: settings.night ? 22 : timeOfDay, day: dayLight(), cockpit: radarVis.cockpit });
@@ -982,7 +985,7 @@ async function main() {
     tlog, ruts, templates, bots, menu, settings, setSetting, weather, radar, camera, renderer, scene, terrain, deform, particles, setSun, input, keys, sun, sky, hemi, sunDir,
     setCam: (m) => cameraCtrl.setMode(m), setOrbit: (y, p, d) => cameraCtrl.setOrbit(y, p, d),
     // 新增系统：双车状态槽、任务、探索、停车交互、存档、地图、HUD 与音频
-    slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldProps, titleScreen, worldSurface: (id) => vehicles[id].surface,
+    slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldProps, landmarks, titleScreen, worldSurface: (id) => vehicles[id].surface,
     sfx, nodePulse,
     switchVehicle, toggleDriveMode, toggleMap, recover, flipUpright, saveNow, completeMission,
     get activeSlot() { return persistence.activeSlot; }, get playTimeSec() { return playTimeSec; },

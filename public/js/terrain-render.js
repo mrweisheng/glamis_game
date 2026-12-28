@@ -204,6 +204,9 @@ export class TerrainRenderer {
       uSandTex: { value: null }, uSandNor: { value: null }, uRipTex: { value: null }, uRipNor: { value: null },
       uTexInfo: { value: new THREE.Vector4(0, 0, 150, 0) }, // centerX, centerZ, radius, mode (0 off, 1 patch, 2 everywhere)
       uTexAvg: { value: new THREE.Vector2(0.4, 0.5) },       // mean luminance of the two diffuse maps
+      // 地表视觉分区：R 压实旧路基/硬地，G 砾石，B 冲沟硬底，A 裸岩
+      uZoneMask: { value: (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType); t.needsUpdate = true; return t; })() },
+      uZoneInfo: { value: new THREE.Vector4(16384, 0, 0, 0) },
     };
     for (let i = 0; i < this.levels; i++) this.uniforms.uRanges.value[i] = this.ranges[i];
     if (opts.gpu) {
@@ -418,6 +421,7 @@ export class TerrainRenderer {
           uniform vec4 uLP[16]; uniform vec4 uLD[16]; uniform vec3 uLC[16]; uniform int uLN;
           uniform sampler2D uSandTex, uSandNor, uRipTex, uRipNor;
           uniform vec4 uTexInfo; uniform vec2 uTexAvg;
+          uniform sampler2D uZoneMask; uniform vec4 uZoneInfo;
           varying vec3 vTerrainWorld;
           varying float vDeformDepth;
           ${SAND_GLSL}
@@ -658,6 +662,12 @@ SandSurface sandSurface(vec3 wp){
   float camD = distance(uCamPos, wp);
   float footprint = max(length(fwidth(p)), 1e-4);
 
+  // ---- 地表视觉分区：压实旧路基 / 砾石 / 冲沟硬底 / 裸岩 ----
+  vec4 zm = vec4(0.0);
+  if (uZoneInfo.w > 0.5) zm = texture(uZoneMask, (p + uZoneInfo.x * 0.5) / uZoneInfo.x).rgba;
+  float zRoad = zm.r, zGravel = zm.g, zHard = zm.b, zRock = zm.a;
+  float zAny = max(max(zRoad, zGravel), max(zHard, zRock));
+
   // ---- normal ----
   vec2 g = baseGrad(p);
   float detailFade = 1.0 - smoothstep(1500.0, 3000.0, distance(uCamPos.xz, p));
@@ -665,6 +675,16 @@ SandSurface sandSurface(vec3 wp){
   g += dt.yz;
   vec3 duneV = duneHD(p);
   g += duneV.yz;
+  if (zAny > 0.01) {
+    // 砾石颗粒、裸岩裂隙与硬底结壳：给非沙地表面一点可读的微起伏
+    vec3 zf1 = vnoiseD(p * 3.1 + 4.0); vec3 zf2 = vnoiseD(p * 8.5 - 2.0);
+    float peb = zGravel * (1.0 - smoothstep(80.0, 260.0, camD));
+    g += (zf1.yz * 3.1 * 0.03 + zf2.yz * 8.5 * 0.012) * peb;
+    vec3 rk1 = vnoiseD(p * 0.55 + 12.0); vec3 rk2 = vnoiseD(p * 1.8 - 7.0);
+    g += (rk1.yz * 0.55 * 0.22 + rk2.yz * 1.8 * 0.06) * zRock;
+    vec3 hd1 = vnoiseD(p * 2.2 + 3.0);
+    g += hd1.yz * 2.2 * 0.01 * zHard;
+  }
   // visual-only finer undulation
   { vec3 n1 = vnoiseD(p*0.55 + 11.0); g += n1.yz*0.55*0.025*(1.0-smoothstep(200.0,600.0,camD)); }
   { vec3 n2 = vnoiseD(p*1.7 - 5.0); g += n2.yz*1.7*0.004*(1.0-smoothstep(60.0,200.0,camD)); }
@@ -705,7 +725,8 @@ SandSurface sandSurface(vec3 wp){
 
   float slope = length(g);
   // ripples cover the gentle slopes and flats; steeper soft faces stay smooth
-  float rippleAmt = (1.0 - smoothstep(0.22, 0.42, slope)) * (1.0 - churn)
+  float zoneFlat = clamp(zRoad + zHard + zGravel*0.25 + zRock*0.9, 0.0, 1.0);
+  float rippleAmt = (1.0 - smoothstep(0.22, 0.42, slope)) * (1.0 - churn) * (1.0 - 0.92*zoneFlat)
                   * (0.75 + 0.25*smoothstep(0.2, 0.8, vnoiseD(p*0.045).x));
   vec3 rip = ripples(p, dFdx(p), dFdy(p), rippleAmt);
   g += rip.xy;
@@ -741,6 +762,22 @@ SandSurface sandSurface(vec3 wp){
   float noon = smoothstep(0.45, 0.85, uSunDir.y);
   col *= 1.0 + (0.04 + 0.26*noon)*ripShade;
   col *= clamp(texLum, 0.55, 1.5);
+  if (zAny > 0.01) {
+    // 五种地表在画面上可读：压实旧路基、灰色砾石、浅色硬底与层状裸岩
+    vec3 zf = vnoiseD(p * 0.35 + 2.0);
+    vec3 zf2 = vnoiseD(p * 2.6 - 5.0);
+    vec3 roadCol = vec3(0.40, 0.34, 0.26) * (0.88 + 0.20 * zf.x);
+    vec3 gravCol = mix(vec3(0.34, 0.30, 0.25), vec3(0.46, 0.40, 0.32), zf2.x);
+    // 砾石近处带更明显的深浅碎石颗粒
+    gravCol *= mix(0.86, 1.12, smoothstep(0.55, 0.95, zf2.x));
+    vec3 hardCol = vec3(0.46, 0.39, 0.29) * (0.88 + 0.16 * zf.x);
+    float strata = 0.5 + 0.5 * sin(wp.y * 0.85 + zf.x * 5.0 + p.x * 0.004);
+    vec3 rockCol = mix(vec3(0.26, 0.22, 0.17), vec3(0.40, 0.32, 0.23), strata);
+    rockCol *= 0.82 + 0.28 * zf2.x;
+    float zsum = zRoad + zGravel + zHard + zRock;
+    vec3 zCol = (roadCol*zRoad + gravCol*zGravel + hardCol*zHard + rockCol*zRock) / max(zsum, 1e-4);
+    col = mix(col, zCol, clamp(zAny, 0.0, 1.0) * 0.86);
+  }
   // interdune: coarse terrain sits above local fine terrain in hollows
   float hollow = 0.0;
   {
@@ -757,12 +794,15 @@ SandSurface sandSurface(vec3 wp){
   // churned, damp-ish sand dug up by paddles is darker and more saturated
   // dug-up sand is a little darker and grainier (photos: tracks read as slightly darker lines)
   col = mix(col, col*vec3(0.86, 0.82, 0.78), churn);
-  col *= 1.0 - 0.1*oldCover;
+  col *= 1.0 - 0.1*oldCover*(1.0 - clamp(zAny, 0.0, 1.0));
   // track floors also slightly shadowed (cavity)
   float cavity = clamp(vDeformDepth*6.0, 0.0, 1.0);
   o.ao = (1.0 - 0.2*cavity - 0.12*hollow) * (1.0 - 0.6*noon*max(0.0, -ripShade));   // ripple troughs see less sky
   o.albedo = col;
   o.roughness = mix(0.93, 0.98, churn) - 0.06*slip;
+  o.roughness = mix(o.roughness, 0.82, zRoad);
+  o.roughness = mix(o.roughness, 0.90, zHard);
+  o.roughness = mix(o.roughness, 0.99, max(zGravel, zRock) * 0.8);
 
   // ---- baked long-range dune shadows ----
   o.sunVis = 1.0;
@@ -785,7 +825,7 @@ SandSurface sandSurface(vec3 wp){
       vec3 gN = normalize(vec3(thash(ivec2(cell)+7)-0.5, 0.6, thash(ivec2(cell)+13)-0.5));
       vec3 Hh = normalize(uSunDir + V);
       float s = pow(max(dot(gN, Hh), 0.0), 400.0);
-      o.sparkle = s * 3.0 * (1.0 - smoothstep(8.0, 25.0, camD)) * (1.0-churn);
+      o.sparkle = s * 3.0 * (1.0 - smoothstep(8.0, 25.0, camD)) * (1.0-churn) * (1.0 - clamp(zAny, 0.0, 1.0));
     }
   }
   return o;

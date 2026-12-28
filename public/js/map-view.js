@@ -1,7 +1,8 @@
 // 全屏探索地图：已探索地形浮雕 + 未探索淡黑雾、已发现任务标记、两车位置与任务/车辆侧栏。
 // 打开时由主程序暂停世界；不画路线、不自动寻路、不显示未发现的可选任务。
 // 默认聚焦玩家周边约 4 km 范围，支持滚轮缩放、拖动平移与键盘 +/-/Home。
-import { fmt } from './text.js';
+import { fmt, t as T } from './text.js';
+import { PLACES, placeXZ } from './places.js';
 import { EXPLORATION } from './exploration.js';
 import { MISSION_STATUS } from './mission-status.js';
 
@@ -417,6 +418,23 @@ export class MapView {
         const text = done ? `${m.title} · 已完成` : (m.tracked ? `${m.title} · 追踪中` : m.title);
         const color = done ? '#b9c9b9' : (m.tracked ? '#ffb37a' : '#ffcf7a');
         this._drawTag(ctx, text, x + 10, y - 14, { color, bold: m.tracked, clip });
+      }
+    }
+
+    // 已探索到的真实地标名称（未探索区域不泄露）
+    if (this.terrainData) {
+      const missionPts = state.missions.map((m) => m.position).filter(Boolean);
+      for (const pl of PLACES) {
+        if (pl.id === 'start') continue;
+        const p = placeXZ(pl, this.terrainData.meta);
+        if (!state.exploration.isExploredAt?.(p.x, p.z)) continue;
+        if (missionPts.some((m) => Math.hypot(m.x - p.x, m.z - p.z) < 40)) continue;
+        const x = toX(p.x), y = toY(p.z);
+        if (x < ox + 6 || x > ox + size - 6 || y < oy + 6 || y > oy + size - 6) continue;
+        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(220,196,150,.75)'; ctx.fill();
+        const name = T('place.' + pl.id) || pl.name;
+        if (this.zoom >= 1.8) this._drawTag(ctx, name, x + 8, y + 12, { color: '#d8c7a8', clip });
       }
     }
 

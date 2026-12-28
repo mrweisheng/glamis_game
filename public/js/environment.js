@@ -13,6 +13,7 @@ import { Weather } from './weather.js';
 import { makeNightSky, MOON_DIR } from './night-sky.js';
 import { setLookDaylight, setLookBackend } from './gltf-sandrail.js';
 import { LAYER_ARMS, LAYER_MIRROR } from './cockpit-live.js';
+import { buildVisualZoneMask } from './visual-zones.js';
 
 export async function createEnvironment({ params, settings, Q, qName, status, fmt, SPAWN }) {
   // ---------- 渲染器 ----------
@@ -197,6 +198,16 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
   terrain.sunLight = sun;
   if (gpu) sun.shadow.camera.layers.enable(gpu.merge.SHADOW_LAYER);   // the cars' merged shadow casters
   scene.add(terrain.mesh);
+  if (!gpu) {
+    // 把五种地表的视觉分区烘焙成 RGBA 遮罩（WebGL 地形着色器直接按世界坐标采样）
+    const zm = buildVisualZoneMask();
+    const ztex = new THREE.DataTexture(zm.data, zm.size, zm.size, THREE.RGBAFormat, THREE.UnsignedByteType);
+    ztex.wrapS = ztex.wrapT = THREE.ClampToEdgeWrapping;
+    ztex.magFilter = ztex.minFilter = THREE.LinearFilter;
+    ztex.needsUpdate = true;
+    terrain.uniforms.uZoneMask.value = ztex;
+    terrain.uniforms.uZoneInfo.value.set(zm.worldSize, 0, 0, 1);
+  }
   const Deformer = gpu ? gpu.fx.SandDeformerGPU : SandDeformer;
   const deform = new Deformer(renderer, { res: Q.deformRes, texel: Q.deformTexel });
   terrain.uniforms.uDeform.value = deform.texture;

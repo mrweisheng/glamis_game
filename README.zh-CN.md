@@ -14,6 +14,7 @@
 - **停车交互**：约 6～10 m、不限车头方向；5 km/h 以下显示实际绑定键；关键动作约 1～2 秒，移动超过 3 km/h 自动取消且无惩罚。
 - **本地存档**：浏览器 `localStorage` 3 个存档槽，关键事件立即保存并定期自动保存。
 - **本地车辙**：车辙会压进沙面并影响轮胎物理；按 64 m 地图块保存在浏览器 IndexedDB 中，保留 48 小时，刷新后仍可回放。
+- **真实地标与氛围**：Oldsmobile Hill 旗阵看台、Competition Hill 发车拱门、Glamis Flats 道班房/秋千/旗阵、Osborne Overlook 木平台、旧路基电线杆与垂线；五种地表面域有画面区分（旧路基、砾石、冲沟硬底、裸岩），还有成簇灌木、岩石群与盘旋的鸟群。
 - **桌面显示**：实拍沙地贴图、动态天气与昼夜、夜间灯条、热浪扭曲、GLX pro 完整座舱、实时后视镜与 DuneNav 仪表屏。
 
 ## 约束
@@ -103,6 +104,8 @@ node server.js 8080
 - `hud-controller.js`：任务/四驱/停车交互 HUD、速度转速、雷达与提示消息。
 - `persistence.js`：3 槽快照、读档恢复与自动保存。
 - `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化。
+- `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群。
+- `visual-zones.js`：把五种地表面域烘焙成地形视觉遮罩。
 - `track-log.js`：本地车辙记录与 IndexedDB 48 小时持久化。
 - `text.js`：简体中文文本表与 `fmt` / `T` 工具，无英文回退或语言切换。
 - 以及任务/探索/存档/地表/四驱/物理/音频/地图/菜单等纯逻辑模块（见 `docs/设计案-v2.md` 与测试）。

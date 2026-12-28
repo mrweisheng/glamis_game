@@ -22,7 +22,7 @@ function placeholder(type) {
 // turn terrain.uniforms ({ value } objects) into TSL nodes; the rest of the game keeps writing .value
 function toNodes(T) {
   const u = T.uniforms, blank = placeholder('float'), white = placeholder('rgba');
-  const texKeys = { uFine: null, uCoarse: null, uGradFine: blank, uGradCoarse: blank, uDeform: blank, uDeform2: blank, uSunShadow: white, uSandTex: white, uSandNor: white, uRipTex: white, uRipNor: white };
+  const texKeys = { uFine: null, uCoarse: null, uGradFine: blank, uGradCoarse: blank, uDeform: blank, uDeform2: blank, uSunShadow: white, uSandTex: white, uSandNor: white, uRipTex: white, uRipNor: white, uZoneMask: white };
   const n = {};
   for (const [k, v] of Object.entries(u)) {
     if (k in texKeys) n[k] = texture(v.value || texKeys[k]);

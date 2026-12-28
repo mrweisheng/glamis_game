@@ -1,0 +1,709 @@
+// 真实格拉米斯地标与环境叙事：
+// - 依据 BLM / 玩家实际使用的参照物（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook、
+//   Glamis 秋千、旧路基电线杆、砾石/冲沟石块等）放置朴素、可远眺辨认的场景物件；
+// - 只做视觉与环境叙事，不参与物理碰撞或任务结算；
+// - 大量灌木/岩石/电线杆按确定性种子散布，合并成少量 draw call。
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PLACES, placeXZ } from './places.js';
+import { MISSION_DATA } from './mission-data.js';
+import { SURFACE_ZONES } from './world-zones.js';
+import { createWorldSurfaceMap } from './world-zones.js';
+
+const FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
+const UP = new THREE.Vector3(0, 1, 0);
+
+function hash2(x, z, s = 0) {
+  const v = Math.sin(x * 127.1 + z * 311.7 + s * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeSignTexture(title, subtitle = '', accent = '#ffcf7a') {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d');
+  // 风化木板底
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#3a2d20'); grad.addColorStop(0.55, '#2c2218'); grad.addColorStop(1, '#241b13');
+  g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+  // 木纹
+  for (let i = 0; i < 26; i++) {
+    const y = hash2(i, 3) * 256;
+    g.strokeStyle = `rgba(${i % 2 ? 255 : 0},${i % 2 ? 220 : 0},${i % 2 ? 170 : 0},0.05)`;
+    g.lineWidth = 1 + (i % 3);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(512, y + (hash2(i, 9) - 0.5) * 8); g.stroke();
+  }
+  g.strokeStyle = accent; g.lineWidth = 6; g.strokeRect(10, 10, 492, 236);
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2; g.strokeRect(18, 18, 476, 220);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = 58;
+  g.font = `800 ${size}px ${FONT}`;
+  while (g.measureText(title).width > 430 && size > 26) { size -= 4; g.font = `800 ${size}px ${FONT}`; }
+  g.fillStyle = '#f4dfb4';
+  g.fillText(title, 256, subtitle ? 104 : 132);
+  if (subtitle) {
+    g.font = `600 28px ${FONT}`;
+    g.fillStyle = accent;
+    g.fillText(subtitle, 256, 172);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBoardTexture(text, accent = '#ffcf7a', bg = null, ink = '#f4dfb4') {
+  const cv = document.createElement('canvas');
+  cv.width = 640; cv.height = 112;
+  const g = cv.getContext('2d');
+  if (bg) {
+    g.fillStyle = bg; g.fillRect(0, 0, 640, 112);
+    g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(0, 78, 640, 34);
+  } else {
+    const grad = g.createLinearGradient(0, 0, 0, 112);
+    grad.addColorStop(0, '#3c2e20'); grad.addColorStop(1, '#261d14');
+    g.fillStyle = grad; g.fillRect(0, 0, 640, 112);
+  }
+  g.strokeStyle = accent; g.lineWidth = 5; g.strokeRect(5, 5, 630, 102);
+  let size = 54;
+  g.font = `800 ${size}px ${FONT}`;
+  while (g.measureText(text).width > 590 && size > 24) { size -= 3; g.font = `800 ${size}px ${FONT}`; }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = ink;
+  g.fillText(text, 320, 58);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSign({ title, subtitle = '', width = 4.0, height = 2.0, postH = 2.1, accent = '#ffcf7a', twoPosts = true }) {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5b4732, roughness: 0.92, metalness: 0.02 });
+  const back = new THREE.MeshStandardMaterial({ color: 0x2d2319, roughness: 0.95 });
+  const face = new THREE.MeshStandardMaterial({ map: makeSignTexture(title, subtitle, accent), roughness: 0.82, metalness: 0.04 });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.08), [wood, wood, wood, wood, face, back]);
+  board.position.y = postH + height / 2; board.castShadow = true; board.receiveShadow = true;
+  g.add(board);
+  const postGeo = new THREE.CylinderGeometry(0.07, 0.09, postH + height * 0.35, 7);
+  for (const sx of (twoPosts ? [-width * 0.34, width * 0.34] : [0])) {
+    const post = new THREE.Mesh(postGeo, wood);
+    post.position.set(sx, (postH + height * 0.35) / 2, 0); post.castShadow = true;
+    g.add(post);
+  }
+  return g;
+}
+
+function makeMaterials() {
+  return {
+    wood: new THREE.MeshStandardMaterial({ color: 0x5d4934, roughness: 0.92, metalness: 0.02 }),
+    darkWood: new THREE.MeshStandardMaterial({ color: 0x3c2e20, roughness: 0.95 }),
+    weathered: new THREE.MeshStandardMaterial({ color: 0x6d6250, roughness: 0.88, metalness: 0.05 }),
+    rust: new THREE.MeshStandardMaterial({ color: 0x6f5442, roughness: 0.78, metalness: 0.35 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x818a8d, roughness: 0.45, metalness: 0.7 }),
+    darkSteel: new THREE.MeshStandardMaterial({ color: 0x3f474a, roughness: 0.5, metalness: 0.65 }),
+    concrete: new THREE.MeshStandardMaterial({ color: 0x8a8273, roughness: 0.95 }),
+    rope: new THREE.MeshStandardMaterial({ color: 0x8a7a5a, roughness: 1 }),
+    swingSeat: new THREE.MeshStandardMaterial({ color: 0x703028, roughness: 0.85 }),
+    flags: {
+      orange: new THREE.MeshStandardMaterial({ color: 0xe66a1e, roughness: 0.85, side: THREE.DoubleSide }),
+      red: new THREE.MeshStandardMaterial({ color: 0xbe2f24, roughness: 0.85, side: THREE.DoubleSide }),
+      blue: new THREE.MeshStandardMaterial({ color: 0x2457a8, roughness: 0.85, side: THREE.DoubleSide }),
+      yellow: new THREE.MeshStandardMaterial({ color: 0xe0b32a, roughness: 0.85, side: THREE.DoubleSide }),
+      teal: new THREE.MeshStandardMaterial({ color: 0x1f8a78, roughness: 0.85, side: THREE.DoubleSide }),
+      white: new THREE.MeshStandardMaterial({ color: 0xe8e3d5, roughness: 0.85, side: THREE.DoubleSide }),
+    },
+  };
+}
+
+export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
+  const root = new THREE.Group();
+  root.name = 'landmarks';
+  scene.add(root);
+  const mats = makeMaterials();
+  const flags = [];
+  const groups = [];
+  const tmpN = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpS = new THREE.Vector3();
+  const place = (x, z) => ({ x, z, y: terrainData.height(x, z) });
+  const slopeAt = (x, z) => {
+    const e = 3;
+    const dx = (terrainData.height(x + e, z) - terrainData.height(x - e, z)) / (2 * e);
+    const dz = (terrainData.height(x, z + e) - terrainData.height(x, z - e)) / (2 * e);
+    return Math.hypot(dx, dz);
+  };
+  const flatAround = (cx, cz, r0 = 22, r1 = 85) => {
+    let best = { x: cx, z: cz, s: slopeAt(cx, cz) };
+    for (const r of [r0, (r0 + r1) * 0.5, r1]) {
+      for (let a = 0; a < 16; a++) {
+        const ang = a / 16 * Math.PI * 2;
+        const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
+        const s = slopeAt(x, z);
+        if (s < best.s) best = { x, z, s };
+      }
+    }
+    return best;
+  };
+  // 把地标里不动的单材质网格按材质合并，减少 draw call 与阴影绘制次数（旗面/多材质牌面/电线保留独立）。
+  function mergeStatic(g) {
+    g.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+    const byMat = new Map(), drop = [];
+    const visit = (o) => {
+      if (o.userData.keep || o.isLine || o.isSprite) return;
+      if (o.isMesh && !Array.isArray(o.material)) {
+        const geo = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+        for (const key of Object.keys(geo.attributes)) {
+          if (key !== 'position' && key !== 'normal' && key !== 'uv') geo.deleteAttribute(key);
+        }
+        const id = o.material.uuid;
+        if (!byMat.has(id)) byMat.set(id, { mat: o.material, geos: [], cast: false });
+        const e = byMat.get(id);
+        e.geos.push(geo.index ? geo.toNonIndexed() : geo);
+        if (o.castShadow) e.cast = true;
+        drop.push(o);
+      }
+      for (const c of o.children) visit(c);
+    };
+    for (const c of [...g.children]) visit(c);
+    for (const o of drop) o.parent?.remove(o);
+    for (const { mat, geos, cast } of byMat.values()) {
+      if (!geos.length) continue;
+      const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = cast; mesh.receiveShadow = true;
+      g.add(mesh);
+    }
+  }
+
+  const addGroup = (g, x, z, yaw = 0, tilt = false) => {
+    const y = terrainData.height(x, z);
+    mergeStatic(g);
+    g.position.set(x, y, z);
+    if (tilt) {
+      terrainData.normal(x, z, tmpN);
+      g.quaternion.setFromUnitVectors(UP, tmpN).multiply(tmpQ.setFromAxisAngle(UP, yaw));
+    } else g.rotation.y = yaw;
+    root.add(g);
+    groups.push(g);
+    return g;
+  };
+
+  function addFlag(g, x, y, z, height = 5.4, color = 'orange', size = 1, yaw = 0) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, height, 6), mats.darkSteel);
+    pole.position.set(x, y + height / 2, z); pole.castShadow = true; g.add(pole);
+    const geo = new THREE.PlaneGeometry(1.1 * size, 0.62 * size);
+    geo.translate(0.55 * size, 0, 0);
+    const flag = new THREE.Mesh(geo, mats.flags[color] || mats.flags.orange);
+    flag.position.set(x, y + height - 0.4 * size, z);
+    flag.rotation.y = yaw;
+    flag.userData.ph = flags.length * 1.7;
+    flag.userData.base = yaw;
+    flag.userData.amp = 0.28;
+    g.add(flag); flags.push(flag);
+    return flag;
+  }
+
+  function addFlagArc(g, cx, cz, radius, count, colors, height = 5.2) {
+    for (let i = 0; i < count; i++) {
+      const a = -0.9 + (i / Math.max(1, count - 1)) * 1.8;
+      const x = cx + Math.sin(a) * radius, z = cz + Math.cos(a) * radius;
+      addFlag(g, x, terrainData.height(x, z) - terrainData.height(cx, cz), z, height + (i % 2) * 0.7, colors[i % colors.length], 0.9 + (i % 3) * 0.12, a);
+    }
+  }
+
+  function addBleachers(g) {
+    // 简易木质看台：三层长凳 + 支架
+    const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    for (let i = 0; i < 3; i++) {
+      box(7.2, 0.14, 0.7, mats.wood, 0, 0.45 + i * 0.5, -0.8 + i * 0.7);
+      box(7.2, 0.12, 0.5, mats.darkWood, 0, 1.05 + i * 0.5, -0.35 + i * 0.7);
+    }
+    for (const sx of [-3.2, 0, 3.2]) {
+      box(0.16, 2.0, 2.2, mats.darkWood, sx, 1.0, 0.05);
+    }
+  }
+
+  function addSwingSet(g) {
+    // Glamis 秋千：风化的 A 字支架、锈蚀横梁与两块旧秋千板
+    const beamY = 3.15;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 5.8, 7), mats.rust);
+    beam.rotation.z = Math.PI / 2; beam.position.set(0, beamY, 0); beam.castShadow = true; g.add(beam);
+    for (const sx of [-2.65, 2.65]) {
+      for (const sz of [-0.85, 0.85]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 3.5, 6), mats.rust);
+        leg.position.set(sx, beamY / 2, sz * 0.45); leg.rotation.x = sz > 0 ? 0.46 : -0.46; leg.castShadow = true; g.add(leg);
+      }
+    }
+    for (const sx of [-0.95, 0.95]) {
+      for (const dz of [-0.22, 0.22]) {
+        const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.55, 5), mats.darkSteel);
+        chain.position.set(sx + dz, 1.75, 0); g.add(chain);
+      }
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.32), mats.swingSeat);
+      seat.position.set(sx, 0.52, 0); seat.castShadow = true; g.add(seat);
+    }
+  }
+
+  function addOverlookDeck(g) {
+    // Osborne 观景台：木平台 + 栏杆 + 解说牌 + 投币望远镜
+    const box = (w, h, d, mat, x, y, z, rx = 0, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    const deckY = 1.15;
+    box(7.6, 0.18, 4.4, mats.wood, 0, deckY, 0);
+    for (const sx of [-3.4, 3.4]) for (const sz of [-1.8, 1.8]) box(0.2, deckY + 0.8, 0.2, mats.darkWood, sx, (deckY - 0.8) / 2, sz);
+    // 后侧与两侧栏杆（前方留空观景）
+    for (const sx of [-3.7, 3.7]) {
+      box(0.1, 1.05, 0.1, mats.darkWood, sx, deckY + 0.62, -2.05);
+      box(0.1, 1.05, 0.1, mats.darkWood, sx, deckY + 0.62, 0.7);
+      box(0.08, 0.08, 2.8, mats.wood, sx, deckY + 1.1, -0.7);
+      box(0.08, 0.08, 2.8, mats.wood, sx, deckY + 0.68, -0.7);
+    }
+    box(7.4, 0.08, 0.08, mats.wood, 0, deckY + 1.1, -2.05);
+    box(7.4, 0.08, 0.08, mats.wood, 0, deckY + 0.68, -2.05);
+    // 投币望远镜
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.15, 8), mats.darkSteel);
+    post.position.set(2.2, deckY + 0.6, -0.9); g.add(post);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.62, 10), mats.steel);
+    scope.rotation.x = -0.9; scope.rotation.z = 0.3; scope.position.set(2.2, deckY + 1.25, -1.12); scope.castShadow = true; g.add(scope);
+    // 解说牌
+    const sign = makeSign({ title: 'OSBORNE OVERLOOK', subtitle: '奥斯本观景台 · 帝国沙丘', width: 3.2, height: 1.55, postH: 1.7, accent: '#ffcf7a' });
+    sign.position.set(-2.0, 0, 0.9); g.add(sign);
+    // 入口台阶
+    for (let i = 0; i < 3; i++) box(1.6, 0.16, 0.35, mats.wood, 0, 0.55 - i * 0.3, 2.3 + i * 0.35);
+  }
+
+  function addCabin(g) {
+    // Glamis Flats 道班房/仓库：低矮平顶、旧门板与两扇窗
+    const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    box(7.2, 2.7, 4.2, mats.concrete, 0, 1.35, 0);
+    box(7.8, 0.22, 4.8, mats.weathered, 0, 2.82, 0);
+    box(7.6, 0.18, 4.5, mats.darkWood, 0, 0.1, 0);
+    box(1.2, 2.05, 0.1, mats.darkWood, -1.7, 1.05, 2.12);
+    box(0.95, 0.85, 0.08, mats.darkSteel, 1.3, 1.5, 2.12);
+    box(0.38, 1.7, 0.08, mats.darkWood, 0.35, 0.9, 2.12);
+    // 屋顶通风机与外墙水罐
+    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.45, 8), mats.rust);
+    vent.position.set(2.1, 3.1, -0.8); g.add(vent);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.4, 12), mats.steel);
+    tank.rotation.z = Math.PI / 2; tank.position.set(-5.2, 0.85, -0.6); tank.castShadow = true; g.add(tank);
+    for (const sx of [-4.2, -6.2]) box(0.16, 0.8, 1.6, mats.darkWood, sx, 0.4, -0.6);
+  }
+
+  function addArch(g, title) {
+    const wood = mats.wood;
+    for (const sx of [-3.7, 3.7]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.34, 6.2, 0.34), wood);
+      p.position.set(sx, 3.1, 0); p.castShadow = true; g.add(p);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 0.16), mats.darkWood);
+      brace.position.set(sx * 0.9, 1.0, 0); brace.rotation.z = sx > 0 ? 0.5 : -0.5; g.add(brace);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.34, 0.34), wood);
+    beam.position.y = 6.15; beam.castShadow = true; g.add(beam);
+    const tex = makeBoardTexture(title, '#ffe2b0', '#a83d12', '#fff3d6');
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, emissive: 0x241008, emissiveIntensity: 0.25 });
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.12, 0.06), [mats.darkWood, mats.darkWood, mats.darkWood, mats.darkWood, mat, mat]);
+    banner.position.y = 5.3; banner.castShadow = true; g.add(banner);
+  }
+
+  function addCairn(g, x, z, scale = 1) {
+    const stone = mats.weathered;
+    for (let i = 0; i < 4; i++) {
+      const r = (0.42 - i * 0.075) * scale, h = (0.18 + (i % 2) * 0.05) * scale;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, h, 7), stone);
+      m.position.set(x, (0.1 + i * 0.22) * scale, z);
+      m.castShadow = true; g.add(m);
+    }
+  }
+
+  // ---------- 地标布置 ----------
+  const placeOf = (id) => {
+    const p = PLACES.find((q) => q.id === id);
+    return p ? placeXZ(p, terrainData.meta) : null;
+  };
+
+  // 出生点路标：不需要打开地图也能知道附近值得去哪
+  if (spawn) {
+    // 出生点正前方偏右的木路标：不用打开地图也能看到附近值得去的地标方向
+    const fx = Math.sin(spawnYaw), fz = Math.cos(spawnYaw);
+    const rx = fz, rz = -fx;
+    const sx = spawn.x + fx * 24 + rx * 9, sz = spawn.z + fz * 24 + rz * 9;
+    const g = new THREE.Group();
+    const each = [
+      ['OLDSMOBILE HILL · 120 米 →', 2.72, '#ff9a4a'],
+      ['北杆 NORTH POLE · 535 米 ↖', 2.16, '#ffcf7a'],
+      ['FILLER’S HOLE · 1.6 公里 ←', 1.60, '#ffcf7a'],
+    ];
+    for (const [label, y, accent] of each) {
+      const mat = new THREE.MeshStandardMaterial({ map: makeBoardTexture(label, accent), roughness: 0.85 });
+      const board = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.45, 0.06), [mats.wood, mats.wood, mats.wood, mats.wood, mat, mats.wood]);
+      board.position.set(0.1, y, 0); board.rotation.y = (y > 2.3 ? 0.08 : y > 1.9 ? -0.06 : 0.04); board.castShadow = true; g.add(board);
+    }
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 7), mats.wood);
+    post.position.y = 1.65; post.castShadow = true; g.add(post);
+    // 牌面 +Z 朝向车辆出生位置
+    addGroup(g, sx, sz, spawnYaw + Math.PI + 0.18);
+  }
+
+  // Oldsmobile Hill：格拉米斯最具人气的聚会坡
+  {
+    const c = placeOf('olds');
+    if (c) {
+      const spot = flatAround(c.x, c.z, 26, 70);
+      const g = new THREE.Group();
+      // 高旗杆 + 大旗
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 11.5, 8), mats.steel);
+      pole.position.y = 5.75; pole.castShadow = true; g.add(pole);
+      const flagGeo = new THREE.PlaneGeometry(2.6, 1.35); flagGeo.translate(1.3, 0, 0);
+      const big = new THREE.Mesh(flagGeo, mats.flags.orange);
+      big.position.set(0, 10.4, 0); big.userData = { ph: 0.3, base: 0.4, amp: 0.35 }; g.add(big); flags.push(big);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.5, 10), mats.concrete);
+      base.position.y = 0.25; g.add(base);
+      addFlagArc(g, 0, 0, 9, 6, ['orange', 'red', 'yellow', 'blue', 'teal', 'white'], 5.4);
+      addBleachers(g);
+      const sign = makeSign({ title: 'OLDSMOBILE HILL', subtitle: '奥兹莫比尔丘 · 冲坡与聚会', width: 4.6, height: 2.1, postH: 2.3, accent: '#ff9a4a' });
+      sign.position.set(-4.2, 0, -3.6); sign.rotation.y = 0.25; g.add(sign);
+      addGroup(g, spot.x, spot.z, 0.4);
+    }
+  }
+
+  // Competition Hill：发车拱门
+  {
+    const c = placeOf('comp');
+    if (c) {
+      const spot = flatAround(c.x, c.z, 28, 75);
+      const g = new THREE.Group();
+      addArch(g, 'COMPETITION HILL');
+      addFlag(g, -4.8, 0, 1.2, 5.2, 'red', 1.0, 0.2);
+      addFlag(g, 4.8, 0, 1.2, 5.2, 'yellow', 1.0, 0.2);
+      addGroup(g, spot.x, spot.z, 0.2, true);
+    }
+  }
+
+  // 其他沙丘坡与碗地：朴素地标牌 + 旗杆 + 石堆
+  const hillSigns = [
+    ['brawley', 'BRAWLEY SLIDE', '布劳利滑沙坡', '#ffcf7a'],
+    ['dogleg', 'DOGLEG', '狗腿弯碗地', '#ffcf7a'],
+    ['fillers', "FILLER'S HOLE", '菲勒坑', '#ffcf7a'],
+    ['lizard', 'LIZARD HILL', '蜥蜴丘', '#ffcf7a'],
+    ['china', 'CHINA WALL', '中国墙 · 陡坡挑战', '#ff8a4a'],
+    ['wall', 'THE WALL', '大墙', '#ff8a4a'],
+  ];
+  for (const [id, title, sub, accent] of hillSigns) {
+    const c = placeOf(id);
+    if (!c) continue;
+    const spot = flatAround(c.x, c.z, 24, 62);
+    const g = new THREE.Group();
+    const s = makeSign({ title, subtitle: sub, width: 4.1, height: 1.85, postH: 2.0, accent });
+    s.position.set(0, 0, 0); g.add(s);
+    addFlag(g, -2.7, 0, 0.5, 5.8, id === 'china' || id === 'wall' ? 'red' : 'orange', 1.0, 0.3);
+    addFlag(g, 2.8, 0, -0.4, 5.2, 'yellow', 0.9, -0.2);
+    addCairn(g, 3.8, 1.2, 1.1);
+    addGroup(g, spot.x, spot.z, -0.25);
+  }
+
+  // Glamis Flats：入口标志、道班房、秋千与旗阵
+  {
+    const c = placeOf('glamisflats');
+    if (c) {
+      const spot = flatAround(c.x, c.z, 45, 110);
+      const g = new THREE.Group();
+      const sign = makeSign({ title: 'GLAMIS FLATS', subtitle: '格拉米斯平地 · 集结区', width: 5.4, height: 2.4, postH: 2.6, accent: '#ffcf7a' });
+      sign.position.set(0, 0, 8.5); g.add(sign);
+      addCabin(g);
+      const swing = new THREE.Group();
+      addSwingSet(swing); swing.position.set(11, 0, -4.5); swing.rotation.y = 0.45; g.add(swing);
+      // 入口旗阵
+      for (let i = 0; i < 5; i++) addFlag(g, -6 + i * 3, 0, 12.5, 4.6 + (i % 2) * 0.7, ['orange', 'red', 'yellow', 'blue', 'teal'][i], 1.05, 0.2);
+      addGroup(g, spot.x, spot.z, 0.18);
+    }
+  }
+
+  // Osborne Overlook：山脊观景台
+  {
+    const c = placeOf('osborne');
+    if (c) {
+      const spot = flatAround(c.x, c.z, 18, 55);
+      const g = new THREE.Group();
+      addOverlookDeck(g);
+      addFlag(g, -4.8, 0, 2.4, 5.0, 'red', 0.95, 0.2);
+      addGroup(g, spot.x, spot.z, -0.5, true);
+    }
+  }
+
+  // Gecko Loop：环形路线入口牌与桩
+  {
+    const c = placeOf('gecko');
+    if (c) {
+      const spot = flatAround(c.x, c.z, 30, 80);
+      const g = new THREE.Group();
+      const sign = makeSign({ title: 'GECKO LOOP', subtitle: '壁虎环路 · 外围自由探索', width: 4.0, height: 1.85, postH: 2.0 });
+      g.add(sign);
+      addFlag(g, 2.8, 0, -0.5, 5.0, 'teal', 0.95, 0.2);
+      addGroup(g, spot.x, spot.z, 0.3);
+    }
+  }
+
+  // 旧路基：沿线残存电线杆与下垂电线
+  {
+    const zone = SURFACE_ZONES.find((z) => z.id === 'roadbed-main');
+    if (zone?.points?.length >= 2) {
+      const g = new THREE.Group();
+      const tops = [];
+      const pts = [];
+      for (let i = 1; i < zone.points.length; i++) {
+        const a = zone.points[i - 1], b = zone.points[i];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        const n = Math.max(1, Math.round(len / 170));
+        for (let k = 0; k < n; k++) {
+          const t = (k + (i === 1 ? 0.15 : 0.55)) / n;
+          pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / len, tz: (b.z - a.z) / len });
+        }
+      }
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const nx = p.tz, nz = -p.tx;
+        const x = p.x + nx * 11, z = p.z + nz * 11;
+        const y = terrainData.height(x, z);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 8.2, 7), mats.wood);
+        pole.position.set(x, y + 4.0, z); pole.rotation.z = (i % 3 - 1) * 0.025; pole.castShadow = true; g.add(pole);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.14), mats.darkWood);
+        arm.position.set(x, y + 7.55, z); arm.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI / 2; g.add(arm);
+        const arm2 = arm.clone(); arm2.position.y = y + 6.95; g.add(arm2);
+        tops.push(new THREE.Vector3(x, y + 7.62, z));
+      }
+      for (let i = 1; i < tops.length; i++) {
+        const a = tops[i - 1], b = tops[i];
+        const seg = 14;
+        for (let w = 0; w < 2; w++) {
+          const off = w === 0 ? -0.9 : 0.9;
+          const arr = [];
+          for (let k = 0; k <= seg; k++) {
+            const t = k / seg;
+            const sag = Math.sin(t * Math.PI) * 1.15;
+            arr.push(new THREE.Vector3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - sag, a.z + (b.z - a.z) * t));
+          }
+          const geo = new THREE.BufferGeometry().setFromPoints(arr);
+          const wire = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x2a2520, transparent: true, opacity: 0.75 }));
+          g.add(wire);
+        }
+      }
+      mergeStatic(g);
+      root.add(g); groups.push(g);
+    }
+  }
+
+  // ---------- 环境植被与岩石（合并为两个大网格） ----------
+  {
+    const surf = createWorldSurfaceMap();
+    const missionPts = MISSION_DATA.map((m) => m.interaction?.point || m.position).filter(Boolean);
+    const nearMission = (x, z, r = 18) => missionPts.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
+    const inMain = (x, z) => x > -1600 && x < 3400 && z > -4300 && z < 1900;
+
+    // 灌木基元：两团低模灰绿色灌丛，合并为单一 draw call
+    const ico = new THREE.IcosahedronGeometry(1, 0);
+    const mkBlob = (sx, sy, sz, ox, oy, oz, tone) => {
+      const g = ico.clone();
+      g.scale(sx, sy, sz); g.translate(ox, oy, oz);
+      const n = g.attributes.position.count, col = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) {
+        const s = tone * (0.82 + hash2(k, ox * 10) * 0.36);
+        col[k * 3] = 0.145 * s; col[k * 3 + 1] = 0.185 * s; col[k * 3 + 2] = 0.085 * s;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return g;
+    };
+    const bushBase = mergeGeometries([
+      mkBlob(0.62, 0.52, 0.62, 0, 0.42, 0, 1),
+      mkBlob(0.44, 0.38, 0.44, 0.34, 0.28, -0.18, 0.88),
+    ], false);
+    const bushes = [];
+    const rand = rng(20261229);
+    const addBushAt = (x, z, scale, force = false) => {
+      if (!inMain(x, z) || slopeAt(x, z) > (force ? 0.32 : 0.22)) return false;
+      const su = surf.query(x, z);
+      if (su.type === 'bare_rock') return false;
+      if (nearMission(x, z, 14) || Math.hypot(x - spawn.x, z - spawn.z) < 28) return false;
+      const g = bushBase.clone();
+      tmpM.compose(new THREE.Vector3(x, terrainData.height(x, z) - 0.06, z), tmpQ.setFromAxisAngle(UP, rand() * 6.28), tmpS.set(scale, scale * (0.7 + rand() * 0.55), scale));
+      g.applyMatrix4(tmpM);
+      bushes.push(g);
+      return true;
+    };
+    const cluster = (cx, cz, n, rad, force = false) => {
+      for (let i = 0; i < n && bushes.length < 3600; i++) {
+        const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * rad;
+        addBushAt(cx + Math.cos(a) * rr, cz + Math.sin(a) * rr, 0.5 + rand() * 0.95, force);
+      }
+    };
+    // 每个真实地标周围保证有植被带：接近营地/坡地时不至于像纯沙球
+    for (const pl of PLACES) {
+      if (pl.id === 'start') continue;
+      const c = placeXZ(pl, terrainData.meta);
+      for (let k = 0; k < 5; k++) {
+        const a = rand() * Math.PI * 2, r = 35 + rand() * 185;
+        cluster(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, 3 + Math.floor(rand() * 4), 22, true);
+      }
+    }
+    // 旧路基两侧与冲沟/砾石带（开着车能看到窗外掠过灌木）
+    {
+      const road = SURFACE_ZONES.find((z) => z.id === 'roadbed-main');
+      if (road?.points) {
+        for (let i = 1; i < road.points.length; i++) {
+          const a = road.points[i - 1], b = road.points[i];
+          for (let k = 0; k < 6; k++) {
+            const t = (k + 0.3) / 6;
+            const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+            const side = rand() < 0.5 ? 1 : -1;
+            const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+            const off = side * (14 + rand() * 34);
+            cluster(x + (b.z - a.z) / len * off + (rand() - 0.5) * 25, z - (b.x - a.x) / len * off + (rand() - 0.5) * 25, 3 + Math.floor(rand() * 4), 16, true);
+          }
+        }
+      }
+      for (const zona of SURFACE_ZONES) {
+        if (zona.shape === 'circle' && (zona.type === 'gravel' || zona.type === 'wash_hardpan')) {
+          for (let k = 0; k < 8; k++) {
+            const a = rand() * Math.PI * 2, r = rand() * zona.r * 0.9;
+            cluster(zona.x + Math.cos(a) * r, zona.z + Math.sin(a) * r, 4 + Math.floor(rand() * 5), 26, true);
+          }
+        }
+        if (zona.shape === 'corridor' && zona.id === 'wash-hardpan') {
+          for (let i = 1; i < zona.points.length; i++) {
+            const a = zona.points[i - 1], b = zona.points[i];
+            for (let k = 0; k < 4; k++) {
+              const t = (k + 0.4) / 4;
+              cluster(a.x + (b.x - a.x) * t + (rand() - 0.5) * 70, a.z + (b.z - a.z) * t + (rand() - 0.5) * 70, 3 + Math.floor(rand() * 4), 18, true);
+            }
+          }
+        }
+      }
+    }
+    // 大范围成簇分布，开阔纯沙丘保持留白
+    for (let c = 0; c < 1500 && bushes.length < 3400; c++) {
+      const cx = -1500 + rand() * 4800, cz = -4200 + rand() * 6000;
+      if (!inMain(cx, cz) || slopeAt(cx, cz) > 0.2) continue;
+      const su = surf.query(cx, cz);
+      if (su.type === 'bare_rock' || su.type === 'compacted_road') continue;
+      const wet = su.type === 'gravel' || su.type === 'wash_hardpan';
+      if (!wet && rand() > 0.45) continue;
+      cluster(cx, cz, wet ? 6 + Math.floor(rand() * 7) : 3 + Math.floor(rand() * 5), wet ? 20 + rand() * 25 : 16 + rand() * 24);
+    }
+    if (bushes.length) {
+      const mesh = new THREE.Mesh(mergeGeometries(bushes, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+      mesh.receiveShadow = true; mesh.name = 'desert-bushes';
+      root.add(mesh);
+    }
+
+    // 岩石：裸岩坡与砾石/冲沟带保证有石块群，其余稀疏分布
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rocks = [];
+    const randR = rng(1982);
+    let rockSeed = 0;
+    const addRockAt = (x, z, zoneType) => {
+      const sc = 0.22 + randR() * (zoneType === 'bare_rock' ? 2.2 : 0.8);
+      const g = rockGeo.clone();
+      const n = g.attributes.position.count, col = new Float32Array(n * 3);
+      const warm = 0.62 + randR() * 0.38;
+      for (let k = 0; k < n; k++) {
+        const d = 0.14 + hash2(k, rockSeed) * 0.11;
+        col[k * 3] = d * warm; col[k * 3 + 1] = d * 0.85 * warm; col[k * 3 + 2] = d * 0.68 * warm;
+      }
+      rockSeed++;
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      tmpM.compose(
+        new THREE.Vector3(x, terrainData.height(x, z) + sc * 0.2, z),
+        tmpQ.setFromEuler(new THREE.Euler(randR() * 0.6, randR() * 6.28, randR() * 0.6)),
+        tmpS.set(sc * (0.8 + randR() * 0.8), sc * (0.5 + randR() * 0.45), sc * (0.8 + randR() * 0.8)),
+      );
+      g.applyMatrix4(tmpM);
+      rocks.push(g);
+    };
+    const rockCluster = (cx, cz, n, rad, zoneType) => {
+      for (let i = 0; i < n && rocks.length < 1500; i++) {
+        const a = randR() * Math.PI * 2, rr = Math.sqrt(randR()) * rad;
+        const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+        if (!inMain(x, z) || nearMission(x, z, 14) || Math.hypot(x - spawn.x, z - spawn.z) < 22) continue;
+        addRockAt(x, z, zoneType);
+      }
+    };
+    for (const zona of SURFACE_ZONES) {
+      if (zona.type === 'bare_rock') {
+        for (let k = 0; k < 10; k++) {
+          const a = randR() * Math.PI * 2, r = randR() * zona.r;
+          rockCluster(zona.x + Math.cos(a) * r, zona.z + Math.sin(a) * r, 4 + Math.floor(randR() * 5), 28, 'bare_rock');
+        }
+      }
+      if (zona.type === 'gravel' && zona.shape === 'circle') {
+        for (let k = 0; k < 9; k++) {
+          const a = randR() * Math.PI * 2, r = randR() * zona.r * 0.95;
+          rockCluster(zona.x + Math.cos(a) * r, zona.z + Math.sin(a) * r, 3 + Math.floor(randR() * 4), 22, 'gravel');
+        }
+      }
+    }
+    for (let c = 0; c < 1800 && rocks.length < 1300; c++) {
+      const cx = -1500 + randR() * 4800, cz = -4200 + randR() * 6000;
+      if (!inMain(cx, cz)) continue;
+      const su = surf.query(cx, cz);
+      const pZone = su.type === 'bare_rock' ? 0.9 : su.type === 'gravel' ? 0.55 : su.type === 'wash_hardpan' ? 0.3 : 0.1;
+      if (randR() > pZone) continue;
+      rockCluster(cx, cz, 2 + Math.floor(randR() * 4), 12 + randR() * 30, su.type);
+    }
+    if (rocks.length) {
+      const mesh = new THREE.Mesh(mergeGeometries(rocks, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.98, metalness: 0 }));
+      mesh.receiveShadow = true; mesh.name = 'desert-rocks';
+      root.add(mesh);
+    }
+  }
+
+  // ---------- 盘旋的鸟群（氛围，低模剪影） ----------
+  const birds = [];
+  {
+    const birdMat = new THREE.MeshBasicMaterial({ color: 0x2a2420, side: THREE.DoubleSide });
+    const makeBirdGeo = () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+        0, 0, 0, -1.2, 0.25, -0.35, -0.25, 0, 0.25,
+        0, 0, 0, 0.25, 0, 0.25, 1.2, 0.25, -0.35,
+      ]), 3));
+      g.computeVertexNormals();
+      return g;
+    };
+    const geo = makeBirdGeo();
+    const centers = [placeOf('olds'), placeOf('osborne'), placeOf('fillers')].filter(Boolean);
+    for (let i = 0; i < 7; i++) {
+      const c = centers[i % centers.length];
+      const mesh = new THREE.Mesh(geo, birdMat);
+      mesh.scale.setScalar(1.4 + (i % 3) * 0.5);
+      root.add(mesh);
+      birds.push({ mesh, cx: c.x, cz: c.z, r: 55 + (i * 37) % 150, h: 70 + (i * 19) % 55, speed: 0.07 + (i % 4) * 0.018, phase: i * 1.9 });
+    }
+  }
+
+  let time = 0;
+  function update(dt) {
+    time += dt;
+    for (const f of flags) {
+      const u = f.userData;
+      f.rotation.y = u.base + Math.sin(time * 3.0 + u.ph) * u.amp;
+      f.rotation.z = Math.sin(time * 1.7 + u.ph * 1.3) * 0.055;
+    }
+    for (const b of birds) {
+      const a = time * b.speed + b.phase;
+      const x = b.cx + Math.cos(a) * b.r, z = b.cz + Math.sin(a) * b.r * 0.72;
+      const y = terrainData.height(x, z) + b.h + Math.sin(time * 0.3 + b.phase) * 6;
+      b.mesh.position.set(x, y, z);
+      b.mesh.rotation.y = -a;
+      b.mesh.rotation.z = Math.sin(time * 4 + b.phase) * 0.12;
+    }
+  }
+
+  return { root, flags, birds, update, groups };
+}

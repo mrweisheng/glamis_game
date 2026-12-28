@@ -119,6 +119,8 @@ async function main() {
     window.__smokeErrors = [];
     addEventListener('error', (e) => window.__smokeErrors.push(String(e.message || e.error)));
     addEventListener('unhandledrejection', (e) => window.__smokeErrors.push('unhandledrejection: ' + (e.reason?.message || e.reason)));
+    const bushes = window.__game.scene.getObjectByName('desert-bushes');
+    const rocks = window.__game.scene.getObjectByName('desert-rocks');
     return JSON.stringify({
       ready: !!window.__game,
       helpHidden: document.getElementById('help')?.classList.contains('hidden'),
@@ -126,6 +128,10 @@ async function main() {
       props: window.__game.worldProps.props.length,
       northPole: !!window.__game.worldProps.props.find(p => p.isNorthPole),
       gpuHidden: document.getElementById('gpu')?.style.display === 'none',
+      landmarks: window.__game.landmarks?.groups?.length + window.__game.landmarks?.flags?.length + window.__game.landmarks?.birds?.length,
+      bushes: !!bushes && bushes.geometry.attributes.position.count > 1000,
+      rocks: !!rocks && rocks.geometry.attributes.position.count > 1000,
+      zoneMask: window.__game.terrain?.uniforms?.uZoneInfo?.value?.w === 1,
     });
   })()`);
   const s = JSON.parse(setup);
@@ -133,6 +139,7 @@ async function main() {
   if (s.tracked !== 'M01') fail('新档应自动追踪 M01: ' + setup);
   if (s.props < 13 || !s.northPole) fail('世界任务物件未完整创建: ' + setup);
   if (s.gpuHidden !== true) fail('正常模式应隐藏调试 GPU 信息: ' + setup);
+  if (!(s.landmarks > 10) || !s.bushes || !s.rocks || !s.zoneMask) fail('地标/植被/地表视觉分区未就绪: ' + setup);
 
   // 地图打开/暂停/缩放
   ab(['press', 'Tab']);
