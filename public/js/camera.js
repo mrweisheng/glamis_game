@@ -32,9 +32,16 @@ export function createCameraController({ camera, terrainData, settings, getCar, 
       const ey = Array.isArray(eye) ? eye[1] : eye?.y;
       const ez = Array.isArray(eye) ? eye[2] : eye?.z;
       const hasEye = Number.isFinite(ex) && Number.isFinite(ey) && Number.isFinite(ez);
+      // 皮卡驾驶舱模型较低矮、仪表台与方向盘偏高：把座舱视点抬高并略向后收，避免视线被方向盘/仪表台挡住。
+      const pickup = model.id === 'pickup';
+      // 皮卡模型是外观级低模，风挡内侧被一整块深色饰板遮住；皮卡座舱视角改用风挡上沿/引擎盖视角，
+      // 保证玩家能看清前方（沙地车仍保留完整座舱视角）。
+      const cabMode = mode === 'cockpit' && !pickup;
+      const eyeY = cabMode ? ey + 0.03 : (pickup ? ey - 0.02 : ey - 0.02);
+      const eyeZ = cabMode ? ez : (pickup ? ez + 1.28 : ez + 1.45);
       const local = hasEye
-        ? (mode === 'cockpit' ? new THREE.Vector3(ex, ey + 0.03, ez) : new THREE.Vector3(0, ey - 0.02, ez + 1.45))
-        : (mode === 'cockpit' ? new THREE.Vector3(0.38, 1.38, 0.30) : new THREE.Vector3(0, 1.25, 1.35));
+        ? (cabMode ? new THREE.Vector3(ex, eyeY, eyeZ) : new THREE.Vector3(0, eyeY, eyeZ))
+        : (cabMode ? new THREE.Vector3(0.38, 1.38, 0.30) : new THREE.Vector3(0, 1.25, 1.35));
       local.sub(new THREE.Vector3(...car.spec.cg));
       const h = head;
       if (mode === 'cockpit') {
@@ -91,7 +98,8 @@ export function createCameraController({ camera, terrainData, settings, getCar, 
       camera.position.copy(local).applyQuaternion(car.quat).add(car.pos);
       // the driver's seat looks straight ahead over the hood, locked to the car
       const ly = mode === 'cockpit' ? 0 : orbitYaw, qv = mode === 'cockpit' ? _qs : car.quat;
-      const look = new THREE.Vector3(Math.sin(ly) * 10, mode === 'cockpit' ? -1.0 : -0.6 - orbitPitch * 4, Math.cos(ly) * 10).applyQuaternion(qv);
+      const pitch = mode === 'cockpit' ? (pickup ? -0.6 : -1.0) : -0.6 - orbitPitch * 4;
+      const look = new THREE.Vector3(Math.sin(ly) * 10, pitch, Math.cos(ly) * 10).applyQuaternion(qv);
       camera.up.set(0, 1, 0).applyQuaternion(qv);
       camera.lookAt(camera.position.clone().add(look));
       camInit = mode === 'cockpit';

@@ -33,9 +33,9 @@ void main(){
   float a;
   vec3 col;
   if (vKind < 0.5) {
-    // grain clump: crisp, lumpy edge
-    float lump = 0.75 + 0.25*h(floor(p*3.0 + vShade*10.0));
-    a = smoothstep(lump, lump - 0.25, sqrt(r2));
+    // grain clump: small soft-edged sand grains，避免变成不透明的棕色泥块
+    float lump = 0.82 + 0.18*h(floor(p*3.0 + vShade*10.0));
+    a = smoothstep(lump, lump - 0.32, sqrt(r2)) * 0.82;
     float diff = max(dot(n, uSunDir)*0.6 + 0.4, 0.0);
     col = uSand*vShade*(uSunColor*diff*0.8 + uAmbient);
   } else {
@@ -163,7 +163,7 @@ export class SandParticles {
     const slide = Math.max(0, Math.abs(lateralSlide) - 2);
     const speed = carVel.length();
     // grains per second
-    const rate = (roost * 1600 + slide * 260 + (speed > 6 ? speed * 8 : 0)) * this.emitScale;
+    const rate = (roost * 950 + slide * 220 + (speed > 6 ? speed * 6 : 0)) * this.emitScale;
     let n = rate * dt;
     n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
     const dir = Math.sign(surf) || 1;
@@ -176,7 +176,7 @@ export class SandParticles {
       this.grains.spawn(
         contact.x + bx * 0.35 + side.x * ox + fwd.x * oz, contact.y + 0.05 + Math.random() * 0.12, contact.z + bz * 0.35 + side.z * ox + fwd.z * oz,
         carVel.x * 0.6 + bx * throwV + side.x * lat, up + Math.random() * 0.5, carVel.z * 0.6 + bz * throwV + side.z * lat,
-        0.7 + Math.random() * 1.4, 0.012 + Math.random() * Math.random() * 0.06, 0.0, 0.85 + Math.random() * 0.35, gy, 1.0,
+        0.5 + Math.random() * 1.1, 0.004 + Math.random() * Math.random() * 0.016, 0.0, 0.82 + Math.random() * 0.3, gy, 0.9,
       );
     }
     // dust clouds

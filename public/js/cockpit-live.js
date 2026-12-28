@@ -39,6 +39,12 @@ export class CockpitLive {
     this.screens = {};
     try { this._findMirrors(); } catch (e) { console.warn('cockpit mirrors:', e); this.mirrors = []; }
     this._findScreens();
+    // 皮卡等没有 LOOKS 座舱补光配置的车型：在座舱视角内加一盏柔和点光，避免内饰全黑。
+    if (!this.model.cabin) {
+      this.cockpitLight = new THREE.PointLight(0xfff0dc, 0, 3.4, 2);
+      this.cockpitLight.position.set(0, 1.35, 0.12);
+      this.model.body.add(this.cockpitLight);
+    }
   }
 
   // ------------------------------------------------------------------ mirrors
@@ -232,6 +238,7 @@ export class CockpitLive {
   setActive(on) {
     if (on === this.active) return;
     this.active = on;
+    if (this.cockpitLight) this.cockpitLight.intensity = on ? 7.5 : 0;
     this._swapMirrors();
   }
 

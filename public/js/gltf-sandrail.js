@@ -494,7 +494,16 @@ function prepare(id, scene, phys) {
       if (o.isMesh) {
         o.castShadow = true; o.receiveShadow = true;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) if (m.map) m.map.anisotropy = 8;
+        for (const m of ms) {
+          if (m.map) m.map.anisotropy = 8;
+          // 皮卡玻璃原为不透明深蓝：改为半透明烟熏玻璃，座舱视角才能看清前方，同时提升外观层次。
+          if (m.name === 'Pickup_Glass_Smoked') {
+            m.transparent = true; m.opacity = 0.26; m.depthWrite = false;
+            m.color.setRGB(0.05, 0.08, 0.11);
+            m.roughness = 0.08; m.metalness = 0.12;
+            m.side = THREE.DoubleSide; m.needsUpdate = true;
+          }
+        }
       }
     });
     const bakedAOPickup = applyLook(def, scene);
@@ -766,6 +775,7 @@ class Segment {
 export class GltfSandrail {
   constructor(tpl) {
     this.tpl = tpl;
+    this.id = tpl.id;
     this.spec = tpl.spec;
     this.root = new THREE.Group();   // placed at the physics CG
     this.body = new THREE.Group();   // body frame (+X left, +Z forward), origin on the ground

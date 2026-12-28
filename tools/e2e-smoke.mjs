@@ -133,6 +133,22 @@ async function main() {
   ab(['press', 'Escape']);
   await sleep(150);
 
+  // M01 现场世界物件与停车交互：靠近任务点后应就绪，按 F 当场完成
+  evalJs(`window.__game.car.reset(1038, -856, Math.PI); true`);
+  await sleep(1000);
+  const nearMission = JSON.parse(evalJs(`JSON.stringify({
+    parking: window.__game.parking.getState().state,
+    target: window.__game.parking.getState().target?.id || null,
+  })`));
+  if (nearMission.parking !== 'ready' || nearMission.target !== 'M01') fail('M01 现场停车交互未就绪: ' + JSON.stringify(nearMission));
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
+  await sleep(400);
+  const m01 = JSON.parse(evalJs(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' }));
+    return JSON.stringify({ status: window.__game.missions.getStatus('M01'), errors: window.__smokeErrors });
+  })()`));
+  if (m01.status !== 'completed' || m01.errors.length) fail('M01 现场交互未完成: ' + JSON.stringify(m01));
+
   // 解锁皮卡 → 切车 → 座舱（此前的 P0：皮卡 eye 数组导致相机 NaN 与主循环中断）→ 驾驶 → 4L
   const switched = JSON.parse(evalJs(`(() => {
     window.__game.completeMission('M03');
@@ -185,7 +201,7 @@ async function main() {
   })`));
   if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L') fail('刷新读档未恢复状态: ' + JSON.stringify(restored));
 
-  console.log('SMOKE PASS:', JSON.stringify({ map, cockpit, drove, driven, restored }));
+  console.log('SMOKE PASS:', JSON.stringify({ map, nearMission, m01, cockpit, drove, driven, restored }));
 }
 
 try {
