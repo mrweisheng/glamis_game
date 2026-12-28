@@ -9,10 +9,12 @@ import { TrackLog, TrackPen, REC, TILE } from './track-log.js';
 import { SandrailPhysics, SANDRAIL_SPEC } from './vehicle-physics.js';
 import { SandrailModel } from './sandrail-model.js';
 import { SandParticles } from './particles.js';
-import { GameRecorder } from './recorder.js';
 import { PostFX } from './post.js';
 import { Scenery } from './scenery.js';
-import { EngineAudio, audioRecordStream, setListener } from './audio.js';
+import { EngineAudio, setListener } from './audio.js';
+import { SfxBus } from './audio-sfx.js';
+import { engineVoiceProfile, surfaceSoundParams } from './audio-mix.js';
+import { NodePulse } from './node-pulse.js';
 import { NetClient } from './net.js';
 import { AIDriver, resolveCarContacts } from './ai-driver.js';
 import { Weather } from './weather.js';
@@ -23,8 +25,19 @@ import { RESERVED_KEYS, actionForKey, keyName, padName, padValue, isAxis } from 
 import { makeNightSky, MOON_DIR } from './night-sky.js';
 import { PLACES, placeXZ } from './places.js';
 import { Radar } from './radar.js';
-import { Menu, loadSettings, saveSettings, GLOBAL_KEYS, SCHEMA } from './menu.js';
+import { Menu, loadSettings, saveSettings, GLOBAL_KEYS, SETTINGS_ITEMS } from './menu.js';
 import { CARS, CAR_IDS, loadCar, GltfSandrail, setLookDaylight, setLookBackend } from './gltf-sandrail.js';
+import { tr, t as T, isZh, setLang, KMH_PER_MPH } from './i18n.js';
+import { createDriveModeController, DRIVE_MODE, isDriveModeSupported } from './drive-mode.js';
+import { createExplorationMap } from './exploration.js';
+import { createMissionSystem, MISSION_STATUS, MISSION_EVENT } from './missions.js';
+import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN } from './mission-data.js';
+import { createParkingInteractionController, PARKING_STATE, PARKING_EVENT } from './parking-interaction.js';
+import { createSaveManager, createAutoSaver, SAVE_REASONS } from './save-game.js';
+import { createWorldSurfaceMap } from './world-zones.js';
+import { createVehicleSlots, VEHICLE_SANDRAIL, VEHICLE_PICKUP } from './vehicle-slots.js';
+import { HudUI, formatDistance } from './hud-ui.js';
+import { MapView } from './map-view.js';
 
 const params = new URLSearchParams(location.search);
 const QUALITY = {
@@ -100,7 +113,7 @@ async function main() {
   const light = { el: 1, warm: 0, night: false };
   camera.layers.enable(LAYER_ARMS); camera.layers.enable(LAYER_MIRROR);   // the mirror cameras see neither
 
-  status('Loading Glamis elevation data (USGS 3DEP)...');
+  status(T('status.loadElev'));
   const terrainData = await TerrainData.load('data/');
 
   // ---------- sky + sun ----------
@@ -219,7 +232,7 @@ async function main() {
   }
 
   // ---------- terrain ----------
-  status('Building terrain (CDLOD, gradient + shadow bakes on GPU)...');
+  status(T('status.loadTerrain'));
   let terrain = null, particles = null;
   terrain = new TerrainRenderer(renderer, terrainData, { patchRes: Q.patchRes, leafSize: Q.leafSize, lodRange0: Q.lodRange0, gradRes: Q.gradRes, sunShadowRes: Q.sunShadowRes, gpu: gpu?.terrain });
   terrain.sunLight = sun;
@@ -294,8 +307,8 @@ async function main() {
   const BOT_CARS = CAR_IDS.filter(id => !CARS[id].heavy);
   if (settings.car !== 'classic' && !CARS[settings.car]) settings.car = CAR_IDS[0];
   if (CARS[settings.car]) {
-    status('Loading your sandrail...');
-    await ensureCar(settings.car, (f) => status(`Loading your sandrail... ${Math.round(f * 100)}%`));
+    status(T('status.loadCar'));
+    await ensureCar(settings.car, (f) => status(T('status.loadCarPct', { pct: Math.round(f * 100) })));
   }
   const availableCars = Object.keys(templates);
   if (!availableCars.length) console.warn('No .glb sandrails found in assets/, using the built-in model');
@@ -322,8 +335,14 @@ async function main() {
   }
   const specFor = (id) => templates[id]?.spec || SANDRAIL_SPEC;
   if (settings.car !== 'classic' && !templates[settings.car]) settings.car = 'classic';
-  status('Building sandrail...');
-  let car = new SandrailPhysics(terrainData, specFor(settings.car));
+  status(T('status.buildCar'));
+
+  // ---------- 双车独立状态槽 ----------
+  // 两辆车同时存在，各自保存位置、朝向、物理状态与四驱模式；切车只切换“当前车辆”，绝不复制另一辆车的坐标。
+  const slots = createVehicleSlots();
+  const vehicles = {};
+  // 沙地车：出生即可驾驶。涂装只改变外观，本次会话的物理规格固定为出生时那套。
+  const sandrailCar = new SandrailPhysics(terrainData, specFor(settings.car));
   // face the biggest dune near the spawn bowl
   let bestYaw = 0, bestH = -1e9;
   for (let a = 0; a < 32; a++) {
@@ -332,36 +351,52 @@ async function main() {
     if (h > bestH) { bestH = h; bestYaw = yaw; }
   }
   const spawnOffset = (Math.random() - 0.5) * 30;
-  car.reset(SPAWN.x + Math.cos(bestYaw) * spawnOffset, SPAWN.z - Math.sin(bestYaw) * spawnOffset, bestYaw);
-  let model = makeVisual(settings.car, undefined, true);
-  model.arms = DriverArms.for(model);
+  sandrailCar.reset(SPAWN.x + Math.cos(bestYaw) * spawnOffset, SPAWN.z - Math.sin(bestYaw) * spawnOffset, bestYaw);
+  // 皮卡：独立四驱规格；未解锁时停在北杆附近且不可选。
+  status(T('status.loadCar'));
+  const pickupTemplate = await ensureCar('pickup', (f) => status(T('status.loadCarPct', { pct: Math.round(f * 100) })));
+  const pickupAvailable = !!pickupTemplate;
+  const pickupCar = new SandrailPhysics(terrainData, pickupTemplate?.spec || SANDRAIL_SPEC);
+  pickupCar.reset(PICKUP_SPAWN.x, PICKUP_SPAWN.z, 0);
   // live mirrors, dash and chart plotter, cabin fill (the radar is made further down)
   const makeLive = (m) => (m instanceof GltfSandrail ? new CockpitLive(m, { getRadar: () => radar, getTerrain: () => terrain, mirrorsLive: settings.liveMirrors !== false }) : null);
-  model.live = makeLive(model);
-  mergeParts(model);
-  scene.add(model.root);
-  function switchCar(id) {
-    const old = car;
-    const nc = new SandrailPhysics(terrainData, specFor(id));
-    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(old.quat);
-    nc.reset(old.pos.x, old.pos.z, Math.atan2(f.x, f.z));
-    nc.vel.copy(old.vel);
-    nc.gravity = old.gravity; nc.grip = old.grip; nc.softness = old.softness;
-    nc.autoTrans = old.autoTrans; nc.wheelieControl = old.wheelieControl; nc.steerAssist = old.steerAssist;
-    car = nc;
-    scene.remove(model.root);
-    model.live?.dispose();
-    model = makeVisual(id, undefined, true);
-    model.arms = DriverArms.for(model);
-    model.live = makeLive(model);
-    mergeParts(model);
-    radarVis();
-    scene.add(model.root);
-    for (let i = 0; i < 4; i++) prevContact[i] = null;
-    net.setCar(id);
-    toast((CARS[id]?.label || 'Classic sandrail'));
+  function makePlayerModel(id) {
+    const m = makeVisual(id, undefined, true);
+    m.arms = DriverArms.for(m);
+    m.live = makeLive(m);
+    mergeParts(m);
+    scene.add(m.root);
+    return m;
   }
-  car.autoTrans = settings.autoTrans; car.wheelieControl = settings.wheelieControl; car.steerAssist = settings.steerAssist;
+  function makeSlot(id, carObj, modelId) {
+    return {
+      id,
+      car: carObj,
+      model: makePlayerModel(modelId),
+      drive: id === VEHICLE_PICKUP ? createDriveModeController({ vehicleId: VEHICLE_PICKUP }) : null,
+      surface: createWorldSurfaceMap(),
+      surfaceType: 'sand',
+      prevContact: null, prevDist: null, pens: null,
+    };
+  }
+  vehicles[VEHICLE_SANDRAIL] = makeSlot(VEHICLE_SANDRAIL, sandrailCar, settings.car);
+  vehicles[VEHICLE_PICKUP] = makeSlot(VEHICLE_PICKUP, pickupCar, 'pickup');
+  let car = vehicles[slots.current].car;
+  let model = vehicles[slots.current].model;
+  for (const v of Object.values(vehicles)) {
+    v.car.autoTrans = settings.autoTrans; v.car.wheelieControl = settings.wheelieControl; v.car.steerAssist = settings.steerAssist;
+  }
+  // 沙地车换涂装：只换外观模型，物理对象与坐标保持不变。
+  function applySkin(id) {
+    const slot = vehicles[VEHICLE_SANDRAIL];
+    const old = slot.model;
+    scene.remove(old.root);
+    old.live?.dispose();
+    slot.model = makePlayerModel(id);
+    if (slots.current === VEHICLE_SANDRAIL) { model = slot.model; camInit = false; radarVis(); }
+    setLights(lightsOn);
+    net.setCar(id);
+  }
 
   // ---------- computer-driven sandrails ----------
   const bots = [];
@@ -392,7 +427,7 @@ async function main() {
   const remotes = new Map();
   let netRemoteSetting = null, pendingWorld = null;
   const net = new NetClient({
-    onStatus: (ok) => { $('net').textContent = ok ? 'Online' : 'Offline (single player)'; tlog.setConnected(ok); },
+    onStatus: (ok) => { $('net').textContent = ok ? T('net.online') : T('net.offline'); tlog.setConnected(ok); },
     onBinary: (f) => {
       if (f[0] === 1) tlog.addRemote(f, 1, Math.floor((f.length - 1) / REC));
       else if (f[0] === 2) tlog.receiveTile(f[1], f[2], f, 3, Math.floor((f.length - 3) / REC));
@@ -419,12 +454,14 @@ async function main() {
   });
   tlog.send = (buf) => net.sendBinary(buf);
   tlog.request = (keys) => net.sendJSON({ t: 'trkReq', keys });
-  const playerName = localStorage.getItem('glamis-name') || ('Driver ' + Math.floor(Math.random() * 900 + 100));
+  const playerName = localStorage.getItem('glamis-name') || T('name.default', { n: Math.floor(Math.random() * 900 + 100) });
   net.world = () => Object.fromEntries(GLOBAL_KEYS.map(k => [k, settings[k]]));
-  if (location.protocol.startsWith('http')) net.connect(playerName, settings.car);
+  // 单人正式模式默认离线：只有开启联机沙盒或带 ?net 参数时才连接。
+  if ((settings.sandboxOnline || params.has('net')) && location.protocol.startsWith('http')) net.connect(playerName, settings.car);
+  else $('net').textContent = T('net.offline');
   function updatePlayerList() {
-    const online = remotes.size ? ` · online: ${[...remotes.values()].map(r => r.name).join(', ')}` : '';
-    $('players').textContent = `${playerName}${online}` + (bots.length ? ` · ${bots.length} computer sandrails` : '');
+    const online = remotes.size ? T('players.online', { names: [...remotes.values()].map(r => r.name).join(', ') }) : '';
+    $('players').textContent = `${playerName}${online}` + (bots.length ? T('players.bots', { n: bots.length }) : '');
   }
   setBotCount(settings.aiCount);
   updatePlayerList();
@@ -446,49 +483,49 @@ async function main() {
 
   // ---------- input ----------
   const keys = new Set();
-  const input = { steer: 0, throttle: 0, brake: 0 };
+  const input = { steer: 0, throttle: 0, brake: 0, interact: false, interactTrigger: false };
+  // 现场记录卡 / 横幅的关闭：按下沿优先用于关闭，关闭后必须松开再按才会触发停车交互。
+  let prevInteract = false, dismissLatch = false;
   // every action can be rebound in the menu (M > Key bindings)
   let binds = null; // menu.bindings, once the menu exists
   const ACT = {
     camera: () => setSetting('camMode', (camMode + 1) % CAM_MODES.length),
-    reset: () => { const f = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quat); car.reset(car.pos.x, car.pos.z, Math.atan2(f.x, f.z)); },
+    reset: () => flipUpright(),
     hud: () => $('hud').classList.toggle('hidden'),
     help: () => setSetting('showHelp', !settings.showHelp),
     shiftUp: () => shift(true), shiftDown: () => shift(false),
-    assist: () => { setSetting('steerAssist', !car.steerAssist); toast('Countersteer assist ' + (car.steerAssist ? 'on' : 'off')); },
-    wheelie: () => { setSetting('wheelieControl', !car.wheelieControl); toast('Wheelie control ' + (car.wheelieControl ? 'on' : 'off (full send)')); },
+    assist: () => { setSetting('steerAssist', !car.steerAssist); toast(T(car.steerAssist ? 'toast.assist.on' : 'toast.assist.off')); },
+    wheelie: () => { setSetting('wheelieControl', !car.wheelieControl); toast(T(car.wheelieControl ? 'toast.wheelie.on' : 'toast.wheelie.off')); },
     time: () => {
       // 7 AM ... 7 PM, then night, then morning again
-      if (settings.night) { setSetting('night', false); setSetting('tod', 7); toast('Time 7:00'); }
-      else if (timeOfDay >= 19) { setSetting('night', true); toast('Night (' + keyName(binds.lights.keys[0]) + ' switches the light bars)'); }
-      else { setSetting('tod', Math.floor(timeOfDay) + 1); toast('Time ' + Math.floor(timeOfDay) + ':' + String(Math.round((timeOfDay % 1) * 60)).padStart(2, '0')); }
+      if (settings.night) { setSetting('night', false); setSetting('tod', 7); toast(T('toast.time', { t: isZh() ? '07:00' : '7:00' })); }
+      else if (timeOfDay >= 19) { setSetting('night', true); toast(T('toast.night', { key: keyName(binds.lights.keys[0]) })); }
+      else {
+        setSetting('tod', Math.floor(timeOfDay) + 1);
+        const hh = Math.floor(timeOfDay), mm = String(Math.round((timeOfDay % 1) * 60)).padStart(2, '0');
+        toast(T('toast.time', { t: `${isZh() ? String(hh).padStart(2, '0') : hh}:${mm}` }));
+      }
     },
-    teleport: () => { tpIndex = (tpIndex + 1) % PLACES.length; teleport(PLACES[tpIndex].id); },
-    lights: () => { setLights(!lightsOn); toast('Light bars ' + (lightsOn ? 'on' : 'off')); },
-    record: () => toggleRecording(),
-    name: () => { const n = prompt('Your driver name', playerName); if (n) { localStorage.setItem('glamis-name', n); location.reload(); } },
+    // 正常玩法没有景点传送：传送只保留在调试钩子 window.__game.teleport 里。
+    driveMode: () => toggleDriveMode(),
+    map: () => toggleMap(),
+    recover: () => recover(),
+    lights: () => { setLights(!lightsOn); toast(T(lightsOn ? 'toast.lights.on' : 'toast.lights.off')); },
+    name: () => { const n = prompt(T('prompt.name'), playerName); if (n) { localStorage.setItem('glamis-name', n); location.reload(); } },
   };
-  // ---------- video recorder (K / F8): the 3D view + engine sound, saved to Downloads ----------
-  const recorder = new GameRecorder(renderer.domElement, () => { audio.start(); return audioRecordStream(); }, (on, t) => {
-    const el = $('rec');
-    el.classList.toggle('on', on);
-    el.textContent = 'REC ' + Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
-  });
-  recorder.onSaved = (f) => toast(`Saved ${f.name} (${(f.size / 1e6).toFixed(0)} MB) to Downloads`);
-  $('rec').addEventListener('click', () => toggleRecording());
-  function toggleRecording() {
-    if (!GameRecorder.supported()) { toast('This browser cannot record video'); return; }
-    if (recorder.active) recorder.stop();
-    else if (recorder.start()) toast('Recording (' + keyName(binds.record.keys[0]) + ' stops)');
-  }
   function shift(up) {
     // in automatic this is a short paddle-shift override (vehicle-physics.js); the full manual gearbox is in M > Controls
     if (up) car.input.shiftUp = true; else car.input.shiftDown = true;
   }
   addEventListener('keydown', (e) => {
     if (!binds) return;
-    if (RESERVED_KEYS.includes(e.code)) { menu.toggle(); keys.clear(); audio.start(); return; }
+    if (RESERVED_KEYS.includes(e.code)) {
+      // 地图打开时 M / Esc 先关地图，不叠加打开暂停菜单。
+      if (mapView.isOpen()) { mapView.close(); keys.clear(); e.preventDefault(); return; }
+      menu.toggle(); keys.clear(); audio.start(); return;
+    }
     if (menu.open) return;
+    if (mapView.isOpen() && mapView.handleKey(e)) { e.preventDefault(); return; }
     keys.add(e.code);
     const act = actionForKey(binds, e.code);
     if (act && (e.code === 'F1' || e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Slash' || e.code === 'Tab')) e.preventDefault();
@@ -496,15 +533,16 @@ async function main() {
     audio.start();
   });
   // help panel lists the player's own keys
-  const KEY_HELP = [['throttle', 'Throttle (1200 hp, feather it)'], ['brake', 'Brake, hold when stopped to reverse'], [['left', 'right'], 'Steer'], ['handbrake', 'Handbrake'],
-    ['camera', 'Camera (chase, far, cockpit, hood, side) · drag mouse to look'], ['reset', 'Flip back upright'], ['time', 'Time of day, then night'],
-    ['lights', 'LED light bars and whip lights on / off'], ['teleport', 'Teleport to the next hill climb or bowl'], [['shiftDown', 'shiftUp'], 'Shift down / up (automatic takes over again after 3 s)'],
-    ['wheelie', 'Wheelie control'], ['assist', 'Countersteer assist'], ['name', 'Set your name'], ['record', 'Record a video (saved to Downloads)'], [['hud', 'help'], 'Hide HUD / this help']];
+  const KEY_HELP = [['throttle', 'help.throttle'], ['brake', 'help.brake'], [['left', 'right'], 'help.steer'], ['handbrake', 'help.handbrake'],
+    ['camera', 'help.camera'], ['reset', 'help.reset'], ['time', 'help.time'],
+    ['lights', 'help.lights'], ['interact', 'help.interact'], ['map', 'help.map'], ['driveMode', 'help.driveMode'], [['shiftDown', 'shiftUp'], 'help.shift'],
+    ['wheelie', 'help.wheelie'], ['assist', 'help.assist'], ['name', 'help.name'], [['hud', 'help'], 'help.hide']];
   function renderHelp() {
-    const k = (id) => binds[id].keys.filter(Boolean).map(keyName).join(' or ') || '-';
-    const rows = KEY_HELP.map(([ids, d]) => `<div><b>${(Array.isArray(ids) ? ids.map(k).join(' · ') : k(ids)).replace(/</g, '&lt;')}</b>${d}</div>`);
-    rows.push('<div><b>M / Esc</b>Menu: key bindings, quality, weather, teleport</div>');
-    rows.push(`<div style="opacity:.75">Controller: ${padName(binds.throttle.pad[0])} gas, ${padName(binds.brake.pad[0])} brake, ${padName(binds.handbrake.pad[0])} handbrake, ${padName(binds.camera.pad[0])} camera · Start menu</div>`);
+    const sep = isZh() ? ' 或 ' : ' or ';
+    const k = (id) => binds[id].keys.filter(Boolean).map(keyName).join(sep) || '-';
+    const rows = KEY_HELP.map(([ids, dk]) => `<div><b>${(Array.isArray(ids) ? ids.map(k).join(' · ') : k(ids)).replace(/</g, '&lt;')}</b>${T(dk)}</div>`);
+    rows.push(`<div><b>M / Esc</b>${T('help.menu')}</div>`);
+    rows.push(`<div style="opacity:.75">${T('help.controller', { gas: padName(binds.throttle.pad[0]), brake: padName(binds.brake.pad[0]), hb: padName(binds.handbrake.pad[0]), cam: padName(binds.camera.pad[0]) })}</div>`);
     $('help').innerHTML = rows.join('');
   }
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -526,13 +564,16 @@ async function main() {
     let thr = k('throttle') ? 1 : 0;
     let brk = k('brake') ? 1 : 0;
     let hb = k('handbrake');
+    // 停车交互按键按帧读取：停车交互控制器自己判断“按下沿”，按住不会重复触发。
+    let interactDown = k('interact');
     let analog = false;
-    if (menu.open) { steerT = 0; thr = 0; brk = 0; hb = false; }
+    if (menu.open) { steerT = 0; thr = 0; brk = 0; hb = false; interactDown = false; }
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const gp of pads) {
       if (!gp) continue;
-      if (gp.buttons[9]?.pressed && !gp._st) menu.toggle(); gp._st = gp.buttons[9]?.pressed;
+      if (gp.buttons[9]?.pressed && !gp._st) { if (mapView.isOpen()) mapView.close(); else menu.toggle(); keys.clear(); } gp._st = gp.buttons[9]?.pressed;
       if (menu.open) continue;
+      if (mapView.isOpen()) { mapView.handlePad(gp); continue; }
       const pv = (id) => Math.max(padValue(gp, binds[id].pad[0]), padValue(gp, binds[id].pad[1]));
       const pAxis = (id) => binds[id].pad.some(c => isAxis(c) && padValue(gp, c) > 0);
       const sr = pv('right'), sl = pv('left');
@@ -543,6 +584,7 @@ async function main() {
       const rt = pv('throttle'), lt = pv('brake');
       if (rt > 0.02) thr = rt; if (lt > 0.02) brk = lt;
       if (pv('handbrake') > 0.5) hb = true;
+      if (pv('interact') > 0.5) interactDown = true;
       // one-shot actions fire when the button goes down
       const prevAll = padPrev[gp.index] || (padPrev[gp.index] = {});
       for (const id of Object.keys(ACT)) {
@@ -562,6 +604,15 @@ async function main() {
     // keyboard throttle ramps in quickly (feathering by tapping still works)
     input.throttle += Math.max(-8 * dt, Math.min(5 * dt, thr - input.throttle));
     input.brake = brk;
+    input.interact = interactDown;
+    // 现场记录卡与解锁横幅不阻断驾驶：按确认键（interact）即可关闭。
+    if (!interactDown) dismissLatch = false;
+    else if (!prevInteract && (hud.isRecordCardOpen() || hud.isBannerOpen())) {
+      hud.hideRecordCard(); hud.hideBanner();
+      dismissLatch = true;
+    }
+    prevInteract = interactDown;
+    input.interactTrigger = interactDown && !dismissLatch;
     Object.assign(car.input, { steer: input.steer, throttle: input.throttle, brake: input.brake, handbrake: hb });
   }
 
@@ -669,9 +720,10 @@ async function main() {
   }
 
   // ---------- tracks ----------
-  const prevContact = [null, null, null, null];
-  const prevDist = [0, 0, 0, 0];
-  const pens = [new TrackPen(), new TrackPen(), new TrackPen(), new TrackPen()];
+  // 每辆车各自保留轨迹笔与上一点接触；切车时整体交换，不共享、不复制坐标。
+  let prevContact = [null, null, null, null];
+  let prevDist = [0, 0, 0, 0];
+  let pens = [new TrackPen(), new TrackPen(), new TrackPen(), new TrackPen()];
   const _rec = new Float32Array(REC);
   // pen: our own cars log their ruts for 48 h (other players log their own)
   function stampWheel(idx, contact, fwd, sink, surf, vLat, onGround, front, dist, prev, prevD, halfW, pen, hill = 0) {
@@ -695,8 +747,7 @@ async function main() {
     return true;
   }
 
-  // ---------- teleport to famous Glamis spots ----------
-  let tpIndex = -1;
+  // ---------- 调试传送（只保留为调试钩子；正常玩法、正式菜单与帮助都不提供） ----------
   const H = (x, z) => terrainData.height(x, z);
   function teleportPose(p) {
     if (p.kind === 'start') return { x: SPAWN.x, z: SPAWN.z, yaw: bestYaw };
@@ -738,22 +789,24 @@ async function main() {
     return { x: c.x, z: c.z, yaw: ya };
   }
   function teleport(id) {
-    const p = PLACES.find(q => q.id === id); if (!p) return;
-    tpIndex = PLACES.indexOf(p);
+    if (!params.has('debug')) return false;
+    const p = PLACES.find(q => q.id === id); if (!p) return false;
     const t = teleportPose(p);
     car.reset(t.x, t.z, t.yaw);
     for (let i = 0; i < 4; i++) { prevContact[i] = null; const r = pens[i].lift(); if (r) tlog.addOwn(r); }
     // bring the computer sandrails along
     for (const b of bots) { b.spawnNear(t.x, t.z, 80, 400); b.prevContact = [null, null, null, null]; for (const pn of b.pens) pn.lift(); }
+    exploration.markDiscontinuity();
     camInit = false;
     menu.toggle(false);
-    toast(p.name);
+    toast(T('toast.teleportDebug', { name: tr(p.name) }));
+    return true;
   }
 
   // ---------- lights ----------
   function setLights(on) {
     lightsOn = on;
-    model.lights?.setOn(on); model.setLamps?.(on);
+    for (const v of Object.values(vehicles)) { v.model.lights?.setOn(on); v.model.setLamps?.(on); }
     for (const b of bots) { b.model.lights?.setOn(on); b.model.setLamps?.(on); } // computer sandrails follow yours
   }
   const _lp = new THREE.Vector3(), _ld = new THREE.Vector3(), _wind = new THREE.Vector3(), _rv = new THREE.Vector3();
@@ -793,7 +846,7 @@ async function main() {
   const audio = new EngineAudio();
   let toastTimer = 0;
   function toast(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; toastTimer = 2.2; }
-  $('gpu').textContent = `${gpuName} · ${qName.toUpperCase()} quality`;
+  $('gpu').textContent = T('gpu.quality', { gpu: gpuName, q: qName.toUpperCase() });
   // the nearest bot's engine (uses assets/audio/nearby.* once that file exists); remote players
   // could get the same voice from the nearest r.buf state in the remote-cars loop
   // the two nearest other cars (computer riders or players) are heard in 3D around the camera
@@ -801,8 +854,24 @@ async function main() {
   const botAudio = otherVoices[0];
   audio.setVolume(settings.volume); for (const v of otherVoices) v.setVolume(0);
   window.__audio = { player: audio, bot: botAudio, others: otherVoices }; // tests: __audio.player.debug()
+  // 一次性合成音效总线（audio-sfx.js）：音量跟随设置页的 volume；世界暂停时只放行界面提示音。
+  const sfx = new SfxBus();
+  sfx.setVolume(settings.volume);
+  // 节点扩散动画（node-pulse.js）：叠加在 3D 画面上，动画结束后才把探索位图写进去。
+  const _pulseV = new THREE.Vector3(), _pulseR = new THREE.Vector3();
+  const nodePulse = new NodePulse({
+    canvas: $('fx'),
+    project: (x, y, z) => {
+      _pulseV.set(x, y, z).project(camera);
+      return {
+        x: (_pulseV.x * 0.5 + 0.5) * innerWidth, y: (-_pulseV.y * 0.5 + 0.5) * innerHeight,
+        visible: _pulseV.z < 1 && Math.abs(_pulseV.x) < 1.1 && Math.abs(_pulseV.y) < 1.1,
+      };
+    },
+    getRight: () => _pulseR.set(1, 0, 0).applyQuaternion(camera.quaternion),
+  });
   // the engine sound follows the driver's pedal, not throttleEff: wheelie control and steering
-  // priority trim the engine torque all the time, and the recording should not drop out while W is held
+  // priority trim the engine torque all the time, and the sound should not drop out while W is held
   const pedal = (c) => c.gear === -1 && c.autoTrans ? c.input.brake : c.input.throttle;
   const _audioStart = audio.start.bind(audio);
   audio.start = () => { _audioStart(); for (const v of otherVoices) v.start(); };
@@ -814,21 +883,29 @@ async function main() {
   function radarVis() { $('radarwrap').classList.toggle('hidden', !settings.radar || radarOnDash()); }
 
   // ---------- menu (M) ----------
-  status('Drawing radar map...');
+  status(T('status.radar'));
   const radar = new Radar($('radar'), terrainData);
   radar.range = settings.radarRange;
   function applySetting(key, v) {
+    const playerCars = Object.values(vehicles).map((s) => s.car);
     switch (key) {
-      case 'autoTrans': car.autoTrans = v; if (v && car.gear < 1) car.gear = 1; break;
-      case 'wheelieControl': car.wheelieControl = v; break;
-      case 'steerAssist': car.steerAssist = v; break;
+      case 'autoTrans': for (const c of playerCars) { c.autoTrans = v; if (v && c.gear < 1) c.gear = 1; } break;
+      case 'wheelieControl': for (const c of playerCars) c.wheelieControl = v; break;
+      case 'steerAssist': for (const c of playerCars) c.steerAssist = v; break;
       case 'camMode': camMode = v; camInit = false; break;
-      case 'volume': audio.setVolume(v); break;
+      case 'volume': audio.setVolume(v); sfx.setVolume(v); break;
       case 'quality': {
         const u = new URL(location.href); u.searchParams.delete('q'); location.href = u.toString(); break;
       }
       case 'renderer': {
         const u = new URL(location.href); u.searchParams.delete('renderer'); location.href = u.toString(); break;
+      }
+      case 'sandboxOnline': {
+        // 联机沙盒开关需要重建连接：保存后重新加载，单人存档不受影响。
+        const u = new URL(location.href); location.href = u.toString(); break;
+      }
+      case 'lang': {
+        setLang(v); const u = new URL(location.href); u.searchParams.delete('lang'); location.href = u.toString(); break;
       }
       case 'renderScale': renderer.setPixelRatio(Q.pixelRatio * v); renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight); break;
       case 'bloom': case 'heatHaze': case 'colorGrade': applyPost(); break;
@@ -841,18 +918,23 @@ async function main() {
       case 'wind': weather.windScale = v; weather.applyWind(); break;
       case 'aiCount': setBotCount(v); break;
       case 'car': {
-        const go = () => { if (settings.car !== v) return; switchCar(v); setBotCount(0); setBotCount(settings.aiCount); };
+        // 沙地车涂装：只换外观模型，物理对象与坐标保持不变。
+        const go = () => { if (settings.car !== v) return; applySkin(v); setBotCount(0); setBotCount(settings.aiCount); };
         if (!CARS[v] || templates[v]) go();
-        else { toast('Loading ' + CARS[v].label + '...'); ensureCar(v, (f) => toast(`Loading ${CARS[v].label}... ${Math.round(f * 100)}%`)).then(go); }
+        else {
+          const name = tr(CARS[v].label);
+          toast(T('toast.loadingCar', { car: name }));
+          ensureCar(v, (f) => toast(T('toast.loadingCarPct', { car: name, pct: Math.round(f * 100) }))).then(go);
+        }
         break;
       }
-      case 'gravity': car.gravity = v; for (const b of bots) b.car.gravity = v; particles.gravity = v; break;
+      case 'gravity': for (const c of playerCars) c.gravity = v; for (const b of bots) b.car.gravity = v; particles.gravity = v; break;
       case 'sandTex': applySandTex(v); break;
-      case 'softness': car.softness = v; for (const b of bots) b.car.softness = v; break;
-      case 'grip': car.grip = v; for (const b of bots) b.car.grip = v; break;
+      case 'softness': for (const c of playerCars) c.softness = v; for (const b of bots) b.car.softness = v; break;
+      case 'grip': for (const c of playerCars) c.grip = v; for (const b of bots) b.car.grip = v; break;
       case 'aiSkill': for (const b of bots) b.skill = v; break;
       case 'radar': case 'radarCockpit': radarVis(); break;
-      case 'liveMirrors': model.live?.setMirrorsLive(v); break;
+      case 'liveMirrors': for (const s of Object.values(vehicles)) s.model.live?.setMirrorsLive(v); break;
       case 'radarRange': radar.range = v; break;
       case 'showHelp': $('help').classList.toggle('hidden', !v); break;
     }
@@ -866,24 +948,463 @@ async function main() {
     if (!GLOBAL_KEYS.includes(key) || settings[key] === v) return;
     settings[key] = v; saveSettings(settings); applySetting(key, v); menu.refresh(key);
     if (who) {
-      const it = SCHEMA.flatMap(t => t.items).find(i => i.key === key);
-      const shown = it?.type === 'choice' ? it.options.find(o => o[0] === v)?.[1] : it?.fmt ? it.fmt(v) : v;
-      toast(`${who} set ${it?.label?.toLowerCase() || key}: ${shown}`);
+      const it = SETTINGS_ITEMS.find(i => i.key === key);
+      const shown = it?.type === 'choice' ? tr(String(it.options.find(o => o[0] === v)?.[1] ?? '')) : it?.fmt ? it.fmt(v) : v;
+      const label = isZh() ? tr(it?.label) : (it?.label?.toLowerCase() || key);
+      toast(T('toast.remoteSetting', { who, label: label || key, shown }));
     }
   }
   netRemoteSetting = remoteSetting;
   if (pendingWorld) { for (const [k, v] of Object.entries(pendingWorld)) remoteSetting(k, v, null); pendingWorld = null; }
-  const menu = new Menu($('menu'), settings, (key, v) => { applySetting(key, v); shareSetting(key, v); });
+  const menu = new Menu($('menu'), settings, (key, v) => { applySetting(key, v); shareSetting(key, v); }, {});
   binds = menu.bindings;
   renderHelp();
   menu.onBindings = renderHelp;
-  menu.onAction = (key, id) => { if (key === 'tp') teleport(id); else if (key === 'rec') { menu.toggle(false); toggleRecording(); } };
   for (const k of ['gravity', 'grip', 'softness']) applySetting(k, settings[k]);
   applySetting('radar', settings.radar);
   applySetting('showHelp', settings.showHelp);
 
+  // ---------- 任务 / 探索 / 停车交互 / 存档 / 地图 ----------
+  const hud = new HudUI();
+  const missions = createMissionSystem();
+  const exploration = createExplorationMap();
+  const saveManager = createSaveManager(localStorage);
+  const ACTIVE_SLOT_KEY = 'glamis-active-slot';
+  const readActiveSlot = () => { const n = Number(localStorage.getItem(ACTIVE_SLOT_KEY)); return Number.isInteger(n) && n >= 1 && n <= 3 ? n : 1; };
+  let activeSlot = readActiveSlot();
+  let autosaveEnabled = true;
+  let playTimeSec = 0;
+  let parkingTargetId = null;
+  let stableT = 0;
+  let activeVehicleId = slots.current;
+
+  const keyLabel = (id) => {
+    const b = binds?.[id];
+    if (!b) return '-';
+    const keys = b.keys.filter(Boolean).map(keyName);
+    return keys.length ? keys.join(' / ') : (padName(b.pad[0]) || '-');
+  };
+  const vehicleName = (id) => T(id === VEHICLE_PICKUP ? 'vehicle.pickup.name' : 'vehicle.sandrail.name');
+  const yawOf = (c) => { const f = new THREE.Vector3(0, 0, 1).applyQuaternion(c.quat); return Math.atan2(f.x, f.z); };
+
+  const missionView = (m) => ({
+    id: m.id,
+    type: m.type,
+    status: missions.getStatus(m.id),
+    tracked: missions.trackedId === m.id,
+    title: T(m.titleKey) || m.title,
+    objective: T(m.objectiveKey) || m.objective,
+    landmark: m.landmark,
+    position: m.position,
+    distanceM: Math.hypot(car.pos.x - m.position.x, car.pos.z - m.position.z),
+  });
+  const visibleMissions = () => MISSION_DATA.filter((m) => missions.getStatus(m.id) !== MISSION_STATUS.HIDDEN).map(missionView);
+
+  const ACTION_LABEL = {
+    M01: 'parking.action.confirm', M02: 'parking.action.restore', M03: 'parking.action.northPole',
+    M04: 'parking.action.inspect', M05: 'parking.action.record', M06: 'parking.action.calibrate',
+  };
+  const actionLabelFor = (m) => T(ACTION_LABEL[m.id] || 'parking.action.record');
+  const NODE_TOAST = { facility: 'map.node.facility', core: 'map.node.core' };
+  const SURFACE_TOAST = { compacted_road: 'surface.hard', wash_hardpan: 'surface.hard', gravel: 'surface.gravel', bare_rock: 'surface.rock' };
+
+  // ---- 双车切换：只换“当前车辆”指针，两车各自保留位置、朝向、物理状态与四驱模式 ----
+  function activateVehicle(id) {
+    const to = vehicles[id];
+    if (!to) return;
+    const from = vehicles[activeVehicleId];
+    if (from && from !== to) {
+      from.prevContact = prevContact; from.prevDist = prevDist; from.pens = pens;
+      for (let i = 0; i < 4; i++) { const r = pens[i].lift(); if (r) tlog.addOwn(r); }
+    }
+    activeVehicleId = id;
+    car = to.car; model = to.model;
+    prevContact = to.prevContact || [null, null, null, null];
+    prevDist = to.prevDist || [0, 0, 0, 0];
+    pens = to.pens || [new TrackPen(), new TrackPen(), new TrackPen(), new TrackPen()];
+    to.prevContact = prevContact; to.prevDist = prevDist; to.pens = pens;
+    if (to.drive) to.car.applyDriveMode(to.drive.getState().params);
+    camInit = false;
+    radarVis();
+    setLights(lightsOn);
+  }
+
+  function switchVehicle(id) {
+    const check = slots.canSwitch(id);
+    if (!check.ok) {
+      if (check.reason === 'vehicle.locked') toast(T('vehicle.pickup.locked'));
+      return false;
+    }
+    if (id === VEHICLE_PICKUP && !pickupAvailable) { toast(T('recover.vehicleLoadFailed')); return false; }
+    nodePulse.finish();          // 切车前先结算进行中的扩散动画，位图不会漏写
+    sfx.stopAll();
+    slots.switchTo(id);
+    activateVehicle(id);
+    exploration.markDiscontinuity();   // 切车不连线
+    net.setCar(id === VEHICLE_PICKUP ? VEHICLE_PICKUP : settings.car);
+    sfx.play('vehicle.switch');
+    toast(T('toast.vehicleSwitched', { vehicle: vehicleName(id) }));
+    saveNow();
+    return true;
+  }
+
+  // ---- 翻正 / 脱困 ----
+  function liftPens() {
+    for (let i = 0; i < 4; i++) { prevContact[i] = null; const r = pens[i].lift(); if (r) tlog.addOwn(r); }
+  }
+  function flipUpright() {
+    // 只在低风险 / 低速或翻覆时生效，避免用来刷位移。
+    const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
+    if (upY > 0.6 && Math.abs(car.speed) * 3.6 > 15) { toast(T('recover.flipSpeed')); return; }
+    car.reset(car.pos.x, car.pos.z, yawOf(car));
+    liftPens();
+    exploration.markDiscontinuity();   // 翻正不连线
+    sfx.play('recover');
+    toast(T('recover.flipped'));
+  }
+  function recover() {
+    const pose = slots.getStable(slots.current);   // 不会送回北杆：北杆附近不记录稳定位置
+    car.reset(pose.x, pose.z, pose.yaw || 0);
+    liftPens();
+    exploration.markDiscontinuity();   // 脱困不连线、不点亮未探索区域
+    camInit = false;
+    sfx.play('recover');
+    toast(T('recover.done'));
+    saveNow();
+  }
+
+  // ---- 四驱 4H / 4L ----
+  function toggleDriveMode() {
+    const slot = vehicles[slots.current];
+    if (!slot.drive || !isDriveModeSupported(slots.current)) { sfx.play('drive.reject'); toast(T('drive.pickupOnly')); return; }
+    const res = slot.drive.toggle(Math.abs(car.speed) * 3.6);
+    if (!res.ok) {
+      sfx.play('drive.reject');
+      toast(res.reason === 'drive.tooFast'
+        ? T('drive.speedLimit', { mode: slot.drive.getMode(), max: slot.drive.getState().switchMaxKmh })
+        : T('drive.tooFast'));
+      return;
+    }
+    slots.setDriveMode(slots.current, res.mode);
+    sfx.play('drive.shift');
+    toast(T('drive.modeChanged', { mode: T(res.mode === DRIVE_MODE.LOW ? 'drive.mode.4l' : 'drive.mode.4h') }));
+    saveNow();
+  }
+
+  // ---- 任务事件 ----
+  // 节点扩散：0.8～1.2 s 动画配一次声音，动画结束后才把探索位图写进去；动画起不来时当场写入，位图不会漏。
+  function startNodePulse(animation) {
+    if (!animation) return;
+    const nodeId = animation.nodeId;
+    const started = nodePulse.play({
+      x: animation.x, y: terrainData.height(animation.x, animation.z), z: animation.z,
+      radiusM: animation.radius, durationSec: animation.durationSec,
+      onDone: () => { exploration.commitNode(nodeId); },
+    });
+    // 声音与动画同帧开始；动画起不来时当场写入位图，位图不会漏。
+    if (started) sfx.play('node.pulse', { durationSec: animation.durationSec });
+    else exploration.commitNode(nodeId);
+  }
+  function handleMissionEvent(ev) {
+    const m = ev.missionId ? MISSION_BY_ID[ev.missionId] : null;
+    if (ev.type === MISSION_EVENT.COMPLETED && m) {
+      hud.showBanner({ title: T('mission.completeTitle'), body: T('mission.completed', { title: T(m.titleKey) }) });
+      hud.showRecordCard({ title: T('mission.recordTitle'), body: T(m.objectiveKey), hint: T('parking.recordHint', { key: keyLabel('interact') }) });
+      sfx.play('mission.complete');
+      const node = exploration.activateNode(`mission:${m.id}`, m.position.x, m.position.z, m.nodeType || 'normal');
+      if (node.activated && node.radius > 0) toast(T(NODE_TOAST[m.nodeType] || 'map.node.facility', { r: node.radius }));
+      if (node.activated) startNodePulse(node.animation);
+    } else if (ev.type === MISSION_EVENT.VEHICLE_UNLOCKED) {
+      slots.unlock(ev.vehicleId);
+      hud.showBanner({ title: T('unlock.title'), body: T('unlock.pickup.body'), hint: T('unlock.dismissHint', { key: keyLabel('interact') }), seconds: 10 });
+      sfx.play('unlock');
+    } else if (ev.type === MISSION_EVENT.BATCH_UNLOCKED) {
+      toast(T('mission.batchUnlocked'));
+    } else if (ev.type === MISSION_EVENT.DISCOVERED && m) {
+      toast(T('mission.discovered', { title: T(m.titleKey) }));
+      sfx.play('mission.discover');
+    }
+  }
+  function completeMission(id) {
+    const res = missions.complete(id, { time: Date.now() });   // 最后现场交互完成即当场结算
+    if (!res.ok) return;
+    for (const ev of res.events) handleMissionEvent(ev);
+    saveNow();
+  }
+
+  // ---- 停车交互 ----
+  const parking = createParkingInteractionController({
+    onEvent: (ev) => {
+      if (ev.type === PARKING_EVENT.FEEDBACK) { sfx.play('parking.press'); return; }   // 按下后 100 ms 内给出反馈
+      if (ev.type === PARKING_EVENT.STARTED) { if (!parking.getState().immediate) sfx.play('parking.loop'); return; }
+      if (ev.type === PARKING_EVENT.CANCELLED) { sfx.stop('parking.loop'); toast(T('parking.cancelled')); return; }   // 取消没有惩罚音
+      if (ev.type === PARKING_EVENT.COMPLETED) {
+        sfx.stop('parking.loop');
+        const m = ev.record || MISSION_BY_ID[parkingTargetId];
+        sfx.play('parking.done', { variant: m && m.id === 'M03' ? 'northPole' : undefined });
+        parkingTargetId = null;
+        parking.setTarget(null);
+        if (m) completeMission(m.id);
+      }
+    },
+  });
+  function updateParkingTarget() {
+    let best = null, bestD = 80;
+    for (const m of MISSION_DATA) {
+      const st = missions.getStatus(m.id);
+      if (st === MISSION_STATUS.HIDDEN || st === MISSION_STATUS.COMPLETED) continue;
+      const p = m.interaction?.point;
+      if (!p) continue;
+      const d = Math.hypot(car.pos.x - p.x, car.pos.z - p.z);
+      if (d < bestD) { bestD = d; best = m; }
+    }
+    const id = best ? best.id : null;
+    if (id === parkingTargetId) return;
+    sfx.stop('parking.loop');   // 目标换了：过程声必须收掉
+    parkingTargetId = id;
+    if (!best) { parking.setTarget(null); return; }
+    const it = best.interaction;
+    parking.setTarget({
+      id: best.id, x: it.point.x, z: it.point.z, radiusM: it.radiusM,
+      stopSpeedKmh: it.stopSpeedKmh, cancelSpeedKmh: it.cancelSpeedKmh,
+      interaction: it, actionKey: it.actionKey, actionLabel: actionLabelFor(best), record: best,
+    });
+  }
+
+  // ---- 存档 ----
+  function vehicleSnapshot(id) {
+    const c = vehicles[id].car;
+    return {
+      position: { x: c.pos.x, y: c.pos.y, z: c.pos.z },
+      yaw: yawOf(c),
+      physics: c.serializeState(),
+      driveMode: id === VEHICLE_PICKUP ? slots.getDriveMode(id) : null,
+    };
+  }
+  function buildSnapshot() {
+    const s = slots.serialize();
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      playTimeSec,
+      missions: missions.serialize(),
+      exploration: exploration.serialize(),
+      unlockedVehicles: s.unlocked,
+      currentVehicle: s.current,
+      vehicles: { sandrail: vehicleSnapshot(VEHICLE_SANDRAIL), pickup: vehicleSnapshot(VEHICLE_PICKUP) },
+      worldChanges: [...missions.worldChanges],
+      nodes: exploration.activeNodes,
+      lastStablePositions: s.stable,
+      settings: { gameplay: { skin: settings.car } },
+    };
+  }
+  const autoSaver = createAutoSaver({
+    manager: saveManager,
+    getSnapshot: buildSnapshot,
+    intervalMs: 45000,
+    onError: (e) => console.warn('自动保存失败', e),
+  });
+  function saveNow() { if (autosaveEnabled) autoSaver.flush(activeSlot); }
+  function setActiveSlot(slot) {
+    activeSlot = slot;
+    try { localStorage.setItem(ACTIVE_SLOT_KEY, String(slot)); } catch { /* private mode */ }
+  }
+  function applySnapshot(snapshot) {
+    sfx.stopAll();              // 读档：进行中的过程声全部收掉
+    nodePulse.cancel();         // 读档：进行中的扩散动画作废，探索位图以存档为准
+    missions.load(snapshot.missions);
+    exploration.load(snapshot.exploration);
+    slots.load({
+      unlocked: snapshot.unlockedVehicles,
+      current: snapshot.currentVehicle,
+      driveModes: { pickup: snapshot.vehicles?.pickup?.driveMode },
+      positions: {},
+      stable: snapshot.lastStablePositions,
+    });
+    for (const id of [VEHICLE_SANDRAIL, VEHICLE_PICKUP]) {
+      const saved = snapshot.vehicles?.[id];
+      const v = vehicles[id];
+      if (!saved) continue;
+      const restored = saved.physics ? v.car.restoreState(saved.physics) : false;
+      if (!restored && saved.position) v.car.reset(saved.position.x, saved.position.z, saved.yaw || 0);
+      if (v.drive && slots.getDriveMode(id)) v.drive.load({ vehicleId: VEHICLE_PICKUP, mode: slots.getDriveMode(id) });
+    }
+    playTimeSec = snapshot.playTimeSec || 0;
+    activateVehicle(slots.current);
+    exploration.markDiscontinuity();   // 读档后轨迹从断点重新开始
+  }
+
+  // ---- 全屏地图 ----
+  const mapView = new MapView({
+    onSound: (kind) => sfx.play('ui.' + kind),
+    getState: () => ({
+      exploration,
+      formatDistance,
+      missions: visibleMissions(),
+      vehicles: [VEHICLE_SANDRAIL, VEHICLE_PICKUP].map((id) => {
+        const v = vehicles[id];
+        const unlocked = slots.isUnlocked(id);
+        return {
+          id,
+          name: vehicleName(id),
+          current: slots.current === id,
+          unlocked,
+          known: unlocked || slots.current === id,
+          x: v.car.pos.x, z: v.car.pos.z, yaw: yawOf(v.car),
+          driveMode: id === VEHICLE_PICKUP ? slots.getDriveMode(id) : null,
+        };
+      }),
+      onTrack: (id) => { missions.track(id); saveNow(); },
+      onSwitchVehicle: (id) => { switchVehicle(id); },
+      onClose: () => { keys.clear(); },
+    }),
+  });
+  function toggleMap(force) {
+    const open = mapView.toggle(force);
+    if (open) { menu.toggle(false); keys.clear(); }
+    return open;
+  }
+
+  // ---- 菜单用的游戏接口 ----
+  const gameApi = {
+    onSound: (kind) => sfx.play('ui.' + kind),
+    openMap: () => toggleMap(true),
+    recover,
+    quitToTitle: () => { saveNow(); location.reload(); },
+    getMissions: () => visibleMissions(),
+    trackMission: (id) => { missions.track(id); saveNow(); },
+    untrackMission: () => { missions.untrack(); saveNow(); },
+    getVehicles: () => [VEHICLE_SANDRAIL, VEHICLE_PICKUP].map((id) => ({
+      id,
+      name: vehicleName(id),
+      desc: T(id === VEHICLE_PICKUP ? 'vehicle.pickup.desc' : 'vehicle.sandrail.desc'),
+      spec: T(id === VEHICLE_PICKUP ? 'vehicle.pickup.spec' : 'vehicle.sandrail.spec'),
+      unlocked: slots.isUnlocked(id),
+      current: slots.current === id,
+      driveMode: id === VEHICLE_PICKUP ? slots.getDriveMode(id) : null,
+    })),
+    getSkins: () => CAR_IDS.filter((id) => id !== VEHICLE_PICKUP).map((id) => ({ id, label: tr(CARS[id].label), current: settings.car === id })),
+    setSkin: (id) => setSetting('car', id),
+    switchVehicle,
+    getSaveSlots: () => saveManager.listSlots(),
+    getActiveSlot: () => activeSlot,
+    newGame: (slot) => { setActiveSlot(slot); saveManager.deleteSlot(slot); location.reload(); },
+    loadSlot: (slot) => {
+      const res = saveManager.load(slot);
+      if (!res.ok) { toast(T(res.reason === SAVE_REASONS.INCOMPATIBLE ? 'save.incompatible' : 'save.corrupt')); return; }
+      setActiveSlot(slot);
+      applySnapshot(res.save);
+      autosaveEnabled = true;
+      autoSaver.start(activeSlot);
+      menu.toggle(false);
+      toast(T(res.migratedFrom ? 'save.migrated' : 'save.saved'));
+    },
+    resetSlot: (slot) => {
+      saveManager.deleteSlot(slot);
+      if (slot === activeSlot) { autosaveEnabled = false; autoSaver.stop(); }
+    },
+    getHelpRows: () => KEY_HELP.map(([ids, dk]) => [(Array.isArray(ids) ? ids.map(keyLabel).join(' · ') : keyLabel(ids)), T(dk)]),
+  };
+  menu.api = gameApi;
+
+  // 启动时读取当前槽位：空槽从新档开始；损坏 / 过新档给出中文提示并暂停自动保存，等待玩家新建或重置。
+  const initialSave = saveManager.load(activeSlot);
+  if (initialSave.ok) {
+    applySnapshot(initialSave.save);
+    if (initialSave.migratedFrom) toast(T('save.migrated'));
+  } else if (!initialSave.empty) {
+    autosaveEnabled = false;
+    toast(T(initialSave.reason === SAVE_REASONS.INCOMPATIBLE ? 'save.incompatible' : 'save.corrupt'));
+  }
+  if (autosaveEnabled) autoSaver.start(activeSlot);
+  addEventListener('pagehide', () => saveNow());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+
+  const worldPaused = () => menu.open || mapView.isOpen();
+
+  // ---- 每帧系统更新 ----
+  function updateSystems(dt) {
+    playTimeSec += dt;
+    const slot = vehicles[slots.current];
+    // 四驱：控制器推进过渡并把倍率交给物理层
+    if (slot.drive) {
+      const st = slot.drive.update(dt, Math.abs(car.speed) * 3.6);
+      car.applyDriveMode(st.params);
+    }
+    // 局部地表：0.1～0.3 s 平滑过渡，只改抓地 / 沉陷 / 滚动阻力与扬尘
+    const surface = slot.surface.update(dt, car.pos.x, car.pos.z);
+    car.applySurface(surface.params);
+    if (surface.type !== slot.surfaceType) {
+      slot.surfaceType = surface.type;
+      const key = SURFACE_TOAST[surface.type];
+      if (key) toast(T(key));
+    }
+    particles.emitScale = settings.particles * surface.params.dust;
+    // 听感：音色随当前车辆与四驱模式，地表与物理共用同一份参数（过渡自动平滑）
+    audio.setVoice(engineVoiceProfile(slots.current, slots.getDriveMode(slots.current)));
+    audio.setSurface(surfaceSoundParams(surface.params));
+    // 节点扩散动画：世界暂停时不推进，恢复后接着播
+    nodePulse.update(dt);
+    // 探索：约 30 m 采样、150 m 连续点亮
+    exploration.recordDrivingPosition(car.pos.x, car.pos.z);
+    // 可选任务靠近发现
+    const discovered = missions.checkProximity(car.pos.x, car.pos.z, Date.now());
+    if (discovered.length) { for (const ev of discovered) handleMissionEvent(ev); saveNow(); }
+    // 停车交互
+    updateParkingTarget();
+    parking.update({ x: car.pos.x, z: car.pos.z, speedKmh: Math.abs(car.speed) * 3.6, dt, nowMs: performance.now(), trigger: input.interactTrigger });
+    // 最近稳定位置：只记录可行驶状态，且北杆附近不记录
+    stableT += dt;
+    if (stableT >= 1) {
+      stableT = 0;
+      const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
+      if (upY > 0.8 && car.speed < 8 && car.wheels.some((w) => w.onGround)) {
+        slots.recordStable(slots.current, { x: car.pos.x, y: car.pos.y, z: car.pos.z, yaw: yawOf(car) });
+      }
+    }
+  }
+
+  function updateHud(dt) {
+    const tracked = missions.getTracked();
+    if (tracked) {
+      const d = Math.hypot(car.pos.x - tracked.position.x, car.pos.z - tracked.position.z);
+      hud.setMission({ title: T(tracked.titleKey), objective: T(tracked.objectiveKey), distanceText: formatDistance(d) });
+    } else {
+      hud.setMission(null);
+    }
+    const slot = vehicles[slots.current];
+    if (slot.drive) {
+      const st = slot.drive.getState();
+      hud.setDriveMode({
+        mode: st.mode,
+        canToggle: st.canToggle,
+        hint: st.canToggle
+          ? `${keyLabel('driveMode')} · ${T(st.mode === DRIVE_MODE.LOW ? 'drive.hint4L' : 'drive.hint4H')}`
+          : T('drive.speedLimit', { mode: st.mode, max: st.switchMaxKmh }),
+      });
+    } else {
+      hud.setDriveMode(null);
+    }
+    const ps = parking.getState();
+    if (!ps.target || ps.state === PARKING_STATE.FAR || ps.state === PARKING_STATE.IDLE || ps.state === PARKING_STATE.COMPLETED) {
+      hud.setInteraction(null);
+    } else if (ps.state === PARKING_STATE.TOO_FAST) {
+      hud.setInteraction({ text: T('parking.tooFast'), sub: T('parking.tooFastHint', { max: ps.target.stopSpeedKmh }), showBar: false });
+    } else if (ps.state === PARKING_STATE.READY) {
+      hud.setInteraction({ text: T('parking.ready', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: T('parking.cancelHint'), showBar: false });
+    } else {
+      hud.setInteraction({
+        text: ps.target.id === 'M03' ? T('parking.inProgress') : T('parking.inProgressGeneric'),
+        sub: T('parking.cancelHint'),
+        showBar: true,
+        progress: ps.progress,
+      });
+    }
+    hud.update(dt);
+  }
+
   // ---------- loop ----------
-  status('Ready');
+  status(T('status.ready'));
   $('loading').classList.add('done');
   setTimeout(() => $('loading').remove(), 1200);
   let lastT = performance.now();
@@ -898,8 +1419,14 @@ async function main() {
     const nowT = performance.now();
     const dt = Math.min((nowT - lastT) / 1000, 0.05);
     lastT = nowT;
+    // 菜单或全屏地图打开时暂停世界（物理、任务、探索、世界变化都停），只继续渲染与 HUD。
+    const paused = worldPaused();
+    // 暂停时静音引擎与环境循环声，只保留界面提示音。
+    audio.setPaused(paused); for (const v of otherVoices) v.setPaused(paused); sfx.setPaused(paused);
+    if (!paused) {
     readInput(dt);
     car.update(dt);
+    updateSystems(dt);
     // rolled over or stuck on its side: put it back on its wheels after a moment
     {
       const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
@@ -907,7 +1434,10 @@ async function main() {
       if (flipT > 2.5) {
         const f = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quat);
         car.reset(car.pos.x, car.pos.z, Math.atan2(f.x, f.z));
-        flipT = 0; toast('Flipped back onto your wheels (R does it any time)');
+        liftPens();
+        exploration.markDiscontinuity();   // 自动翻正不连线
+        sfx.play('recover');
+        flipT = 0; toast(T('toast.flipped', { key: keyName(binds.reset.keys[0]) }));
       }
     }
     const st = car.getState();
@@ -952,7 +1482,7 @@ async function main() {
         } else b.prevContact[i] = null;
         if (w.onGround && dCam < 450) particles.emitWheel(dt, w.contact, w.fwdW, tmpS, bc.vel, w.front ? 0 : w.surfSpeed, w.vLat, !w.front, w.contact.y);
       });
-      placeLabel(b.label, bc.pos, settings.labels && dCam < Math.min(450, 1.3 / scene.fog.density), `${b.name} · ${Math.round(dCam)} m`);
+      placeLabel(b.label, bc.pos, settings.labels && dCam < Math.min(450, 1.3 / scene.fog.density), T('label.bot', { name: b.name, d: Math.round(dCam) }));
     }
     if (bots.length) resolveCarContacts([car, ...bots.map(b => b.car)], dt);
     // engines of the two nearest other cars, placed where they are (the panner does the distance)
@@ -1038,10 +1568,12 @@ async function main() {
     const slideAmt = car.wheels.reduce((a, w) => a + (w.onGround ? Math.max(0, Math.abs(w.vLat) - 2) : 0), 0);
     audio.update(car.rpm, pedal(car), roostAmt * 0.5, car.speed, Math.min(1, roostAmt / 40 + slideAmt / 25), settings.wind ?? 1);
     net.update(dt, () => { const st = car.getState(); st.lt = lightsOn; return st; });
+    }
+    updateHud(dt);
 
     // HUD
     const mph = Math.abs(car.forwardSpeed) * 2.23694;
-    $('speed').textContent = Math.round(mph);
+    $('speed').textContent = Math.round(isZh() ? mph * KMH_PER_MPH : mph);
     $('gear').textContent = (car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : car.gear) + (car.autoTrans ? '' : 'M');
     $('rpmbar').style.width = Math.min(100, car.rpm / 7500 * 100) + '%';
     $('rpmbar').style.background = car.rpm > 7000 ? '#ff3b30' : '#ffb000';
@@ -1054,7 +1586,8 @@ async function main() {
       for (const r of remotes.values()) blips.push({ x: r.model.root.position.x, z: r.model.root.position.z, color: '#7cf', kind: 'player' });
       radar.draw({ x: car.pos.x, z: car.pos.z, fx: _f.x, fz: _f.z }, blips);
       const inRange = blips.filter(b => Math.hypot(b.x - car.pos.x, b.z - car.pos.z) <= radar.range).length;
-      $('radarinfo').textContent = `${inRange} of ${blips.length} in range · ${radar.range >= 1000 ? radar.range / 1000 + ' km' : radar.range + ' m'}`;
+      const rng = radar.range >= 1000 ? T('unit.km', { v: radar.range / 1000 }) : T('unit.m', { v: radar.range });
+      $('radarinfo').textContent = T('radar.info', { n: inRange, total: blips.length, range: rng });
     }
     if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').style.opacity = 0; }
 
@@ -1121,8 +1654,19 @@ async function main() {
     post.setSize(innerWidth, innerHeight);
   });
   // test hooks
-  window.__game = { teleport, get car() { return car; }, get model() { return model; }, tlog, ruts, templates, bots, menu, settings, setSetting, weather, radar, camera, renderer, scene, terrain, deform, particles, setSun, input, keys, sun, sky, hemi, sunDir, setCam: (m) => { camMode = m; }, setOrbit: (y, p, d) => { orbitYaw = y; orbitPitch = p; camDist = d; camInit = false; } };
+  window.__game = {
+    teleport,                                   // 仅 ?debug 下可用；正常玩法没有传送入口
+    get car() { return car; }, get model() { return model; },
+    tlog, ruts, templates, bots, menu, settings, setSetting, weather, radar, camera, renderer, scene, terrain, deform, particles, setSun, input, keys, sun, sky, hemi, sunDir,
+    setCam: (m) => { camMode = m; }, setOrbit: (y, p, d) => { orbitYaw = y; orbitPitch = p; camDist = d; camInit = false; },
+    // 新增系统：双车状态槽、任务、探索、停车交互、存档、地图、HUD 与音频
+    slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldSurface: (id) => vehicles[id].surface,
+    sfx, nodePulse,
+    switchVehicle, toggleDriveMode, toggleMap, recover, flipUpright, saveNow, completeMission,
+    get activeSlot() { return activeSlot; }, get playTimeSec() { return playTimeSec; },
+    get paused() { return worldPaused(); },
+  };
   frame();
 }
 
-main().catch((e) => { console.error(e); status('Error: ' + e.message); });
+main().catch((e) => { console.error(e); status(T('status.error', { msg: e.message })); });

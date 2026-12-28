@@ -1,0 +1,212 @@
+// 关卡任务数据：6 条主线 + 7 条可选任务。
+// 该文件只保存逻辑与内容元数据，不依赖浏览器、DOM 或物理模块。
+// 用户可见文案通过 titleKey / objectiveKey 等键在 i18n.js 中维护，
+// title / objective 仅作为中文工作文案回退。
+//
+// 坐标口径：米；+x 向东，-z 向北。O01 / O02 的精确落点尚未实机标定，
+// 因而明确标记 positionCalibration: 'pending'，切勿当作已验证坐标。
+
+export const MAIN_BATCH_RULES = Object.freeze([
+  { batch: 1, requiredCompleted: 0, description: '开局批次' },
+  { batch: 2, requiredCompleted: 2, description: '批次 1 任意完成 2 个' },
+  { batch: 3, requiredCompleted: 1, description: '批次 2 任意完成 1 个' },
+]);
+
+export const MAIN_BATCH_REQUIREMENTS = Object.freeze({
+  2: { fromBatch: 1, required: 2 },
+  3: { fromBatch: 2, required: 1 },
+});
+
+// 北杆激活后皮卡固定落点：距北杆约 31 m，避开 8 m 停车交互区。
+export const PICKUP_SPAWN = Object.freeze({ x: 671, z: -1273 });
+
+export const NODE_RADIUS = Object.freeze({
+  normal: 0,
+  facility: 450,
+  core: 800,
+});
+
+export const MISSION_DATA = Object.freeze([
+  {
+    id: 'M01', type: 'main', batch: 1,
+    titleKey: 'mission.m01.title', title: 'Oldsmobile 沙丘试跑',
+    landmark: 'Oldsmobile Hill', position: { x: 1038, z: -863 }, positionCalibration: 'documented',
+    drivingStyle: '高速沙丘、短程冲刺',
+    discovery: { methods: ['batch'], batch: 1 },
+    startCondition: { type: 'batch_open', batch: 1 },
+    objectiveKey: 'mission.m01.objective', objective: '在北侧沙丘完成指定驾驶并通过终点停车交互',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 1038, z: -863 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.1, 0.2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.m01.sandRouteRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'M02', type: 'main', batch: 1,
+    titleKey: 'mission.m02.title', title: 'Filler’s Hole 出碗',
+    landmark: 'Filler’s Hole', position: { x: -78, z: -1972 }, positionCalibration: 'documented',
+    drivingStyle: '松软碗地、低速脱困',
+    discovery: { methods: ['batch'], batch: 1 },
+    startCondition: { type: 'batch_open', batch: 1 },
+    objectiveKey: 'mission.m02.objective', objective: '找到碗底现场标记，完成一次现场装置操作',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: -78, z: -1972 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
+    worldChanges: ['world.m02.bowlExitConfirmed', 'world.m02.facilityLit'], canCompleteEarly: true,
+  },
+  {
+    id: 'M03', type: 'main', batch: 1,
+    titleKey: 'mission.m03.title', title: '北杆恢复通电',
+    landmark: '北杆', position: { x: 650, z: -1250 }, positionCalibration: 'verified',
+    drivingStyle: '机械交互、核心世界事件',
+    discovery: { methods: ['batch'], batch: 1 },
+    startCondition: { type: 'batch_open', batch: 1 },
+    objectiveKey: 'mission.m03.objective', objective: '停车后完成约 1～2 秒的现场机械动作',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 650, z: -1250 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'core', nodeRadius: NODE_RADIUS.core, unlocksVehicle: 'pickup',
+    worldChanges: ['world.m03.northPolePowered', 'world.pickupUnlocked', 'world.m03.coreLit'], canCompleteEarly: true,
+  },
+  {
+    id: 'M04', type: 'main', batch: 2,
+    titleKey: 'mission.m04.title', title: 'Dogleg 连续转向',
+    landmark: 'Dogleg', position: { x: -467, z: -2865 }, positionCalibration: 'documented',
+    drivingStyle: '连续转向、低速线路判断',
+    discovery: { methods: ['batch'], batch: 2 },
+    startCondition: { type: 'batch_open', batch: 2 },
+    objectiveKey: 'mission.m04.objective', objective: '在旧道路岔口完成现场检查',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: -467, z: -2865 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.m04.doglegPassageMarked'], canCompleteEarly: true,
+  },
+  {
+    id: 'M05', type: 'main', batch: 2,
+    titleKey: 'mission.m05.title', title: 'Brawley Slide 侧坡',
+    landmark: 'Brawley Slide', position: { x: 2810, z: 1198 }, positionCalibration: 'documented',
+    drivingStyle: '高速沙丘侧坡、重心控制',
+    discovery: { methods: ['batch'], batch: 2 },
+    startCondition: { type: 'batch_open', batch: 2 },
+    objectiveKey: 'mission.m05.objective', objective: '到达侧坡观景点并完成安装/记录交互',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 2810, z: 1198 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.m05.slideRouteRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'M06', type: 'main', batch: 3,
+    titleKey: 'mission.m06.title', title: 'Osborne 岩坡观景',
+    landmark: 'Osborne Overlook', position: { x: -2139, z: -3109 }, positionCalibration: 'documented',
+    drivingStyle: '裸岩、长行程悬挂、低速攀爬',
+    discovery: { methods: ['batch'], batch: 3 },
+    startCondition: { type: 'batch_open', batch: 3 },
+    objectiveKey: 'mission.m06.objective', objective: '到达观景点并完成现场标定交互',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: -2139, z: -3109 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.m06.osborneMarkerSet'], canCompleteEarly: true,
+  },
+
+  // 可选任务；O01 / O02 的精确落点尚待实机标定。
+  {
+    id: 'O01', type: 'optional', batch: null,
+    titleKey: 'mission.o01.title', title: '旧路基巡航',
+    landmark: '旧路基（主活动区内）', position: { x: 1500, z: -300 }, positionCalibration: 'pending',
+    positionNote: '文档只给出主活动区旧路基范围，坐标待实机标定；不得当作已验证落点。',
+    drivingStyle: '中高速硬地巡航',
+    discovery: { methods: ['proximity', 'scene_clue'], radiusM: 90 },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o01.objective', objective: '靠近旧路牌线索并记录一段旧路基',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 1500, z: -300 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.o01.oldRoadRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'O02', type: 'optional', batch: null,
+    titleKey: 'mission.o02.title', title: '砾石浅沟',
+    landmark: '河床/浅沟（主活动区内）', position: { x: 1200, z: -3000 }, positionCalibration: 'pending',
+    positionNote: '文档只给出主活动区河床/浅沟范围，坐标待实机标定；不得当作已验证落点。',
+    drivingStyle: '砾石、硬底混合路面',
+    discovery: { methods: ['proximity', 'scene_clue'], radiusM: 90 },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o02.objective', objective: '找到浅沟现场线索并记录浅沟通行点',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 1200, z: -3000 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.o02.washPassageRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'O03', type: 'optional', batch: null,
+    titleKey: 'mission.o03.title', title: 'Glamis Flats 平原线',
+    landmark: 'Glamis Flats', position: { x: 2882, z: -4127 }, positionCalibration: 'documented',
+    drivingStyle: '平整硬地中高速',
+    discovery: { methods: ['proximity', 'related:main:M04'], radiusM: 90, relatedMainIds: ['M04'] },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o03.objective', objective: '完成 Glamis Flats 现场记录并确认平原线',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 2882, z: -4127 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
+    worldChanges: ['world.o03.glamisFlatsFacilityLit'], canCompleteEarly: true,
+  },
+  {
+    id: 'O04', type: 'optional', batch: null,
+    titleKey: 'mission.o04.title', title: 'Gecko Loop 环线',
+    landmark: 'Gecko Loop', position: { x: -3061, z: 1695 }, positionCalibration: 'documented',
+    drivingStyle: '中低速连续转向',
+    discovery: { methods: ['proximity', 'scene_clue'], radiusM: 110 },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o04.objective', objective: '找到环线入口并记录 Gecko Loop 环线',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: -3061, z: 1695 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.5, 1], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.o04.geckoLoopRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'O05', type: 'optional', batch: null,
+    titleKey: 'mission.o05.title', title: 'Lizard Hill 远眺',
+    landmark: 'Lizard Hill', position: { x: 3917, z: 3002 }, positionCalibration: 'documented',
+    drivingStyle: '长途自由驾驶',
+    discovery: { methods: ['proximity', 'landmark_sighting'], radiusM: 120 },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o05.objective', objective: '抵达 Lizard Hill 并记录外围发现点',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 3917, z: 3002 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.o05.lizardHillRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'O06', type: 'optional', batch: null,
+    titleKey: 'mission.o06.title', title: 'China Wall 远景',
+    landmark: 'China Wall', position: { x: 6458, z: 4796 }, positionCalibration: 'documented',
+    drivingStyle: '自由探索与高速巡航',
+    discovery: { methods: ['proximity', 'landmark_sighting'], radiusM: 140 },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o06.objective', objective: '抵达 China Wall 并记录外围地标',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 6458, z: 4796 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.o06.chinaWallRecorded'], canCompleteEarly: true,
+  },
+  {
+    id: 'O07', type: 'optional', batch: null,
+    titleKey: 'mission.o07.title', title: 'The Wall 边缘',
+    landmark: 'The Wall', position: { x: 6412, z: 7227 }, positionCalibration: 'documented',
+    drivingStyle: '自由探索与沙丘巡航',
+    discovery: { methods: ['proximity', 'landmark_sighting'], radiusM: 140 },
+    startCondition: { type: 'discovered' },
+    objectiveKey: 'mission.o07.objective', objective: '抵达 The Wall 并记录边缘地标',
+    completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
+    interaction: { point: { x: 6412, z: 7227 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
+    worldChanges: ['world.o07.wallEdgeRecorded'], canCompleteEarly: true,
+  },
+]);
+
+export const MISSION_IDS = Object.freeze(MISSION_DATA.map((m) => m.id));
+export const MISSION_BY_ID = Object.freeze(Object.fromEntries(MISSION_DATA.map((m) => [m.id, m])));
+export function getMission(id) { return MISSION_BY_ID[id] || null; }
+export function getMainMissions() { return MISSION_DATA.filter((m) => m.type === 'main'); }
+export function getOptionalMissions() { return MISSION_DATA.filter((m) => m.type === 'optional'); }
+export function missionsInBatch(batch) { return MISSION_DATA.filter((m) => m.type === 'main' && m.batch === batch); }
+
+

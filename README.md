@@ -4,6 +4,8 @@
 
 **Drive 1200 hp sandrails across the real dunes of Glamis (Imperial Sand Dunes, California) in your browser.**
 
+**简体中文说明：[README.zh-CN.md](README.zh-CN.md)**
+
 Glamis game is a free, open source, multiplayer dune-driving game built with [three.js](https://threejs.org) (WebGL2) and a small Node.js server. The map is a 16 x 16 km piece of the real Imperial Sand Dunes around Gecko Road and Highway 78, built from USGS elevation data, with a 98 x 98 km horizon out to the Chocolate Mountains and the Salton Sea basin. On top of the real terrain the GPU grows procedural wind-shaped dunes: crests, slip faces, bowls and ripples. The physics run on the same math, so you drive on exactly what you see.
 
 - **Real Glamis:** teleport to Competition Hill, Oldsmobile Hill, Brawley Slide, China Wall, The Wall, Dogleg bowl, Filler's Hole, Osborne Overlook, Glamis Flats and Gecko Loop.

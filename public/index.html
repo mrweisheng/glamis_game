@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Glamis game</title>
+<title data-i18n="html.title">Glamis 沙丘越野</title>
 <link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; }
@@ -14,7 +14,7 @@
   #loading h1 { margin: 0; font-size: 44px; letter-spacing: 6px; font-weight: 800; text-shadow: 0 4px 30px #000; }
   #loading p { margin: 0; opacity: .8; }
   #hud { position: fixed; right: 28px; top: 18px; text-align: right; text-shadow: 0 2px 8px rgba(0,0,0,.6); user-select: none; }
-  #hud.hidden, #help.hidden { display: none; }
+  #hud.hidden, #help.hidden, #mission-hud.hidden, #drive-hud.hidden { display: none; }
   #speed { font-size: 64px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   .unit { font-size: 16px; opacity: .8; margin-left: 6px; }
   #gearbox { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 6px; }
@@ -25,25 +25,78 @@
   #topleft { position: fixed; left: 18px; top: 14px; font-size: 13px; opacity: .85; text-shadow: 0 1px 4px #000; line-height: 1.5; }
   #help { position: fixed; left: 18px; bottom: 18px; font-size: 13px; background: rgba(0,0,0,.45); padding: 12px 16px; border-radius: 10px; line-height: 1.6; }
   #help b { display: inline-block; min-width: 92px; color: #ffcf7a; }
-  #rec { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: none; padding: 4px 12px 4px 10px; border-radius: 6px;
-    background: rgba(0,0,0,.55); font: 700 15px system-ui, sans-serif; letter-spacing: 1px; font-variant-numeric: tabular-nums; cursor: pointer; z-index: 5; }
-  #rec.on { display: block; }
-  #rec::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: #ff2a2a; animation: recblink 1s steps(2) infinite; }
-  @keyframes recblink { 50% { opacity: .2; } }
+  /* 节点扩散动画叠加层：在 3D 画面之上、HUD 之下，不拦截鼠标 */
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #toast { position: fixed; top: 18%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; opacity: 0; transition: opacity .3s; text-shadow: 0 2px 10px #000; }
   .tag { position: fixed; left: 0; top: 0; font-size: 13px; font-weight: 700; background: rgba(0,0,0,.5); padding: 2px 8px; border-radius: 6px; pointer-events: none; white-space: nowrap; margin-left: -30px; }
   #radarwrap { position: fixed; right: 22px; bottom: 16px; width: 230px; user-select: none; pointer-events: none; }
   #radarwrap.hidden { display: none; }
   #radar { width: 230px; height: 230px; display: block; filter: drop-shadow(0 4px 14px rgba(0,0,0,.5)); }
   #radarinfo { text-align: center; font-size: 12px; margin-top: 4px; text-shadow: 0 1px 4px #000; opacity: .9; }
+
+  /* 任务 HUD：任务名 + 一句目标 + 直线距离 */
+  #mission-hud { position: fixed; left: 18px; top: 76px; max-width: 360px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.4);
+    text-shadow: 0 1px 4px #000; user-select: none; }
+  #mission-hud .tagline { font-size: 11px; letter-spacing: 2px; color: #ffcf7a; }
+  #mission-name { font-size: 17px; font-weight: 700; margin-top: 2px; }
+  #mission-objective { font-size: 13px; opacity: .9; margin-top: 2px; }
+  #mission-distance { font-size: 13px; opacity: .85; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  /* 皮卡四驱状态 */
+  #drive-hud { position: fixed; right: 28px; top: 112px; text-align: right; text-shadow: 0 2px 8px rgba(0,0,0,.6); user-select: none; }
+  #drive-mode { font-size: 26px; font-weight: 800; background: rgba(0,0,0,.35); border-radius: 8px; padding: 2px 12px; }
+  #drive-mode.low { background: #c8430f; }
+  #drive-hint { font-size: 12px; opacity: .85; margin-top: 4px; }
+  /* 停车交互提示：底中单行短句 + 进度条；HUD 隐藏时仍保留 */
+  #interact { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; padding: 8px 16px; border-radius: 10px;
+    background: rgba(0,0,0,.55); text-shadow: 0 1px 4px #000; user-select: none; z-index: 6; }
+  #interact.hidden { display: none; }
+  #interact-text { font-size: 16px; font-weight: 700; }
+  #interact-sub { font-size: 12px; opacity: .85; margin-top: 2px; }
+  #interact-bar { width: 220px; height: 6px; margin: 6px auto 0; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+  #interact-bar.hidden { display: none; }
+  #interact-fill { height: 100%; width: 0; background: #ffb000; }
+  /* 解锁 / 世界事件横幅：一次性出现，不阻断驾驶 */
+  #banner { position: fixed; top: 24%; left: 50%; transform: translateX(-50%); min-width: 320px; max-width: 560px; text-align: center; padding: 14px 20px;
+    border-radius: 14px; background: rgba(20,13,8,.86); border: 1px solid rgba(255,207,122,.4); text-shadow: 0 2px 8px #000; z-index: 7; }
+  #banner.hidden { display: none; }
+  #banner-title { font-size: 20px; font-weight: 800; color: #ffcf7a; }
+  #banner-body { font-size: 14px; margin-top: 6px; opacity: .92; }
+  #banner-hint { font-size: 12px; margin-top: 8px; opacity: .7; }
+  /* 现场记录卡：不阻断驾驶，可关闭 */
+  #record-card { position: fixed; right: 28px; bottom: 268px; width: 320px; padding: 12px 16px; border-radius: 12px; background: rgba(20,13,8,.86);
+    border: 1px solid rgba(255,255,255,.14); z-index: 6; }
+  #record-card.hidden { display: none; }
+  #record-title { font-size: 15px; font-weight: 800; color: #ffcf7a; }
+  #record-body { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+  #record-hint { font-size: 12px; margin-top: 8px; opacity: .7; }
+
+  /* 全屏探索地图 */
+  #map { position: fixed; inset: 0; display: none; z-index: 15; background: rgba(8,5,3,.94); }
+  #map.open { display: flex; }
+  #map-canvas-wrap { flex: 1; position: relative; min-width: 0; }
+  #map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #map-paused { position: absolute; left: 16px; top: 12px; font-size: 12px; opacity: .75; }
+  #map-legend { position: absolute; left: 16px; bottom: 14px; font-size: 12px; opacity: .85; line-height: 1.6; }
+  #map-side { width: 360px; max-width: 42vw; overflow: auto; padding: 18px 20px; border-left: 1px solid rgba(255,255,255,.1); background: rgba(28,20,14,.9); }
+  #map-side h2 { margin: 0 0 8px; font-size: 18px; letter-spacing: 2px; color: #ffcf7a; }
+  #map-side h3 { margin: 14px 0 6px; font-size: 13px; letter-spacing: 1px; opacity: .8; }
+  .map-item { display: block; width: 100%; text-align: left; font: inherit; color: #fff; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 8px; padding: 8px 10px; margin: 4px 0; cursor: pointer; }
+  .map-item:hover { background: rgba(255,255,255,.14); }
+  .map-item.tracked { border-color: #ff7a3c; background: rgba(200,67,15,.35); }
+  .map-item[disabled] { opacity: .45; cursor: default; }
+  .map-item small { display: block; opacity: .7; font-size: 12px; margin-top: 2px; }
+
   #menu { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(10,6,3,.55); backdrop-filter: blur(6px); z-index: 20; }
   #menu.open { display: flex; }
   .menu-panel { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; background: rgba(28,20,14,.92); border: 1px solid rgba(255,207,122,.25); border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
   .menu-head { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,.08); position: sticky; top: 0; background: rgba(28,20,14,.97); flex-wrap: wrap; }
   .menu-title { font-weight: 800; letter-spacing: 4px; font-size: 20px; color: #ffcf7a; }
-  .menu-tabs { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
+  .menu-crumb { font-size: 13px; opacity: .75; }
   .menu-panel button { font: inherit; color: #fff; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
   .menu-panel button:hover { background: rgba(255,255,255,.14); }
+  .menu-panel button:active { background: rgba(255,255,255,.22); }
+  .menu-panel button[disabled] { opacity: .4; cursor: default; }
   .menu-tab.on, .menu-opt.on { background: #c8430f !important; border-color: #ff7a3c !important; }
   .menu-close { background: #2c6e2f !important; border-color: #4caf50 !important; font-weight: 700; }
   .menu-page { display: none; padding: 8px 20px 20px; }
@@ -70,40 +123,81 @@
   .menu-panel button.menu-bind { padding: 5px 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .menu-panel button.menu-bind.empty { opacity: .45; }
   .menu-panel button.menu-bind.wait { background: #c8430f; border-color: #ff7a3c; animation: bindpulse 1s infinite; }
-  @keyframes bindpulse { 50% { opacity: .6; } }
+  @keyframes bindpulse { 50% { opacity: .4; } }
   .menu-binds .menu-ctl { margin-top: 14px; }
   .menu-bindstatus { opacity: .8; margin-left: 8px; }
+  .menu-list { display: flex; flex-direction: column; gap: 6px; }
+  .menu-list button { text-align: left; padding: 10px 14px; }
+  .menu-list button small { display: block; opacity: .65; font-size: 12px; margin-top: 2px; }
+  .menu-section { margin: 14px 0 6px; font-size: 12px; letter-spacing: 1px; color: #ffcf7a; }
+  .menu-slot { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); flex-wrap: wrap; }
+  .menu-slot .menu-slot-info { flex: 1; min-width: 200px; font-size: 13px; }
+  .menu-slot .menu-slot-info small { display: block; opacity: .65; font-size: 12px; margin-top: 2px; }
+  .menu-note { font-size: 12px; opacity: .7; margin-top: 10px; }
+  /* 焦点描边：键盘与手柄导航必须明显可见 */
+  .menu-focus.focus, .menu-panel button:focus-visible, .menu-panel input:focus-visible, .map-item.focus { outline: 2px solid #ffcf7a; outline-offset: 2px; }
   @media (max-width: 640px) { .menu-bindgrid { grid-template-columns: 1fr 1fr; } .menu-bindhead { display: none; } .menu-bindlabel { grid-column: 1 / -1; } }
-  @media (max-width: 640px) { .menu-keys { grid-template-columns: 1fr; } .menu-label { width: 100%; } }
+  @media (max-width: 640px) { .menu-keys { grid-template-columns: 1fr; } .menu-label { width: 100%; } #map-side { width: 100%; max-width: none; } }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/webgpu": "./vendor/three.webgpu.js", "three/tsl": "./vendor/three.tsl.js", "three/addons/": "./vendor/addons/" } }
 </script>
 </head>
 <body>
-<div id="loading"><h1>GLAMIS</h1><p>Imperial Sand Dunes, California</p><p id="loading-status">Starting...</p></div>
-<div id="topleft"><div id="gpu"></div><div id="fps"></div><div id="net">Connecting...</div><div id="players"></div></div>
+<canvas id="fx"></canvas>
+<div id="loading"><h1>GLAMIS</h1><p data-i18n="loading.sub">加利福尼亚州 · 帝国沙丘</p><p id="loading-status" data-i18n="loading.starting">正在启动…</p></div>
+<div id="topleft"><div id="gpu"></div><div id="fps"></div><div id="net" data-i18n="net.connecting">正在连接…</div><div id="players"></div></div>
 <div id="hud">
-  <div><span id="speed">0</span><span class="unit">MPH</span></div>
+  <div><span id="speed">0</span><span class="unit" data-i18n="hud.unit">km/h</span></div>
   <div id="gearbox"><span id="rpm">0</span><div id="rpmwrap"><div id="rpmbar"></div></div><span id="gear">1</span></div>
 </div>
+<div id="mission-hud" class="hidden">
+  <div class="tagline" id="mission-tag" data-i18n="hud.tracked">正在追踪</div>
+  <div id="mission-name"></div>
+  <div id="mission-objective"></div>
+  <div id="mission-distance"></div>
+</div>
+<div id="drive-hud" class="hidden">
+  <span id="drive-mode">4H</span>
+  <div id="drive-hint"></div>
+</div>
 <div id="help">
-  <div><b>W / ↑</b>Throttle (1200 hp, feather it)</div>
-  <div><b>S / ↓</b>Brake, hold when stopped to reverse</div>
-  <div><b>A D / ← →</b>Steer</div>
-  <div><b>Space</b>Handbrake</div>
-  <div><b>C</b>Camera (chase, far, cockpit, hood, side) · drag mouse to look</div>
-  <div><b>R</b>Flip back upright · <b style="min-width:0">T</b> time of day, then night</div>
-  <div><b>N</b>LED light bars and whip lights on / off</div>
-  <div><b>L</b>Teleport to the next hill climb or bowl (all spots: M menu > Teleport)</div>
-  <div><b>M / Esc</b>Menu: controls, quality, weather, computer sandrails</div>
-  <div><b>Q / E</b>Shift (manual) · <b style="min-width:0">V</b> wheelie control · <b style="min-width:0">G</b> countersteer assist</div>
-  <div><b>P</b>Set your name · <b style="min-width:0">H</b> hide HUD · <b style="min-width:0">F1</b> hide this help</div>
-  <div style="opacity:.75">Xbox / PlayStation controller supported (RT gas, LT brake, B handbrake, Y camera)</div>
+  <div><b>W / ↑</b>油门（1200 马力，轻踩）</div>
+  <div><b>S / ↓</b>刹车，停稳后按住倒车</div>
+  <div><b>A D / ← →</b>转向</div>
+  <div><b>Space</b>手刹</div>
+  <div><b>C</b>视角（追尾、远景、座舱、引擎盖、侧面）· 拖动鼠标环顾</div>
+  <div><b>R</b>翻正车身 · <b style="min-width:0">T</b> 切换时间，之后进入夜晚</div>
+  <div><b>N</b>开关 LED 灯条和旗杆灯</div>
+  <div><b>M / Esc</b>暂停菜单：地图、任务、车辆、存档、操作、设置</div>
+  <div><b>Q / E</b>换挡（手动）· <b style="min-width:0">V</b> 防翘头控制 · <b style="min-width:0">G</b> 反打辅助</div>
+  <div><b>P</b>设置车手名字 · <b style="min-width:0">H</b> 隐藏 HUD · <b style="min-width:0">F1</b> 隐藏本帮助</div>
 </div>
 <div id="toast"></div>
+<div id="interact" class="hidden">
+  <div id="interact-text"></div>
+  <div id="interact-sub"></div>
+  <div id="interact-bar" class="hidden"><div id="interact-fill"></div></div>
+</div>
+<div id="banner" class="hidden">
+  <div id="banner-title"></div>
+  <div id="banner-body"></div>
+  <div id="banner-hint"></div>
+</div>
+<div id="record-card" class="hidden">
+  <div id="record-title"></div>
+  <div id="record-body"></div>
+  <div id="record-hint"></div>
+</div>
 <div id="radarwrap"><canvas id="radar"></canvas><div id="radarinfo"></div></div>
-<div id="rec" title="Click to stop recording">REC 0:00</div>
+<div id="map">
+  <div id="map-canvas-wrap">
+    <canvas id="map-canvas"></canvas>
+    <div id="map-paused" data-i18n="map.paused">地图打开时世界已暂停</div>
+    <div id="map-legend"></div>
+  </div>
+  <aside id="map-side"></aside>
+</div>
 <div id="menu"></div>
 <script type="module" src="./js/main.js"></script>
 </body>

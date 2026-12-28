@@ -1,0 +1,230 @@
+// 任务状态机：只处理任务开放、发现、追踪、当场结算与序列化，
+// 不依赖 DOM / 物理 / 存档实现，也不硬编码玩家可见文案。
+import {
+  MISSION_DATA, MISSION_BY_ID, MAIN_BATCH_REQUIREMENTS,
+} from './mission-data.js';
+import { MISSION_STATUS, MISSION_EVENT } from './mission-status.js';
+
+export { MISSION_STATUS, MISSION_EVENT } from './mission-status.js';
+export { MAIN_BATCH_RULES } from './mission-data.js';
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const result = (ok, reason, events = [], extra = {}) => ({ ok, reason: reason || null, events, ...extra });
+const RELATED_PREFIX = 'related:main:';
+const methodMatches = (methods, method) => methods.includes(method)
+  || (method.startsWith(RELATED_PREFIX) && methods.some((x) => x.startsWith(RELATED_PREFIX)))
+  || (method === 'proximity' && methods.includes('proximity'));
+
+export class MissionSystem {
+  constructor(initial = null) {
+    this.status = {};
+    this.discoveredBy = {};
+    this.discoveredAt = {};
+    this.completedAt = {};
+    this.unlockedVehicles = ['sandrail'];
+    this.trackedId = null;
+    this.worldChanges = new Set();
+    this.pendingRelatedDiscoveries = new Map();
+    this.relatedUnlockable = {};
+    this.initialize();
+    if (initial) this.load(initial);
+  }
+
+  initialize() {
+    for (const m of MISSION_DATA) {
+      this.status[m.id] = m.type === 'main' && m.batch === 1
+        ? MISSION_STATUS.AVAILABLE : MISSION_STATUS.HIDDEN;
+    }
+    this.discoveredBy = {}; this.discoveredAt = {}; this.completedAt = {};
+    this.unlockedVehicles = ['sandrail']; this.trackedId = null;
+    this.worldChanges = new Set(); this.pendingRelatedDiscoveries = new Map();
+    this.relatedUnlockable = {};
+  }
+
+  getMission(id) { return MISSION_BY_ID[id] || null; }
+  getStatus(id) { return this.status[id] || MISSION_STATUS.HIDDEN; }
+  isCompleted(id) { return this.getStatus(id) === MISSION_STATUS.COMPLETED; }
+  getDiscoveredOptionalIds() { return MISSION_DATA.filter((m) => m.type === 'optional' && this.getStatus(m.id) !== MISSION_STATUS.HIDDEN).map((m) => m.id); }
+  getAvailableMainIds() { return MISSION_DATA.filter((m) => m.type === 'main' && this.getStatus(m.id) !== MISSION_STATUS.HIDDEN && this.getStatus(m.id) !== MISSION_STATUS.COMPLETED).map((m) => m.id); }
+  getVisibleIds() { return MISSION_DATA.filter((m) => this.getStatus(m.id) !== MISSION_STATUS.HIDDEN).map((m) => m.id); }
+  getTracked() { return this.trackedId ? this.getMission(this.trackedId) : null; }
+
+  isBatchOpen(batch) {
+    if (batch === 1) return true;
+    const req = MAIN_BATCH_REQUIREMENTS[batch];
+    if (!req) return false;
+    return this.completedCountInBatch(req.fromBatch) >= req.required;
+  }
+
+  completedCountInBatch(batch) {
+    return MISSION_DATA.filter((m) => m.type === 'main' && m.batch === batch && this.isCompleted(m.id)).length;
+  }
+
+  _refreshMainBatches(events) {
+    for (const batch of [2, 3]) {
+      if (!this.isBatchOpen(batch)) continue;
+      let newlyOpen = false;
+      for (const m of MISSION_DATA) {
+        if (m.type !== 'main' || m.batch !== batch) continue;
+        if (this.status[m.id] === MISSION_STATUS.HIDDEN) {
+          this.status[m.id] = MISSION_STATUS.AVAILABLE;
+          newlyOpen = true;
+          events.push({ type: MISSION_EVENT.BATCH_UNLOCKED, missionId: m.id, batch });
+        }
+      }
+      if (newlyOpen) events.push({ type: MISSION_EVENT.BATCH_UNLOCKED, batch });
+    }
+  }
+
+  track(id) {
+    const m = this.getMission(id);
+    if (!m) return result(false, 'mission.notFound');
+    const st = this.getStatus(id);
+    if (st === MISSION_STATUS.HIDDEN) return result(false, 'mission.hidden');
+    if (st === MISSION_STATUS.COMPLETED) return result(false, 'mission.completed');
+    if (this.trackedId && this.trackedId !== id && this.status[this.trackedId] === MISSION_STATUS.TRACKED) {
+      this.status[this.trackedId] = MISSION_STATUS.AVAILABLE;
+    }
+    this.trackedId = id;
+    if (this.status[id] === MISSION_STATUS.AVAILABLE) this.status[id] = MISSION_STATUS.TRACKED;
+    return result(true, null, [{ type: MISSION_EVENT.TRACKED, missionId: id }]);
+  }
+
+  untrack() {
+    if (!this.trackedId) return result(true, null, []);
+    const id = this.trackedId;
+    this.trackedId = null;
+    if (this.status[id] === MISSION_STATUS.TRACKED) this.status[id] = MISSION_STATUS.AVAILABLE;
+    return result(true, null, [{ type: MISSION_EVENT.UNTRACKED, missionId: id }]);
+  }
+
+  discover(id, method = 'proximity', payload = {}) {
+    const m = this.getMission(id);
+    if (!m || m.type !== 'optional') return [];
+    if (this.getStatus(id) !== MISSION_STATUS.HIDDEN) return [];
+
+    if (method.startsWith(RELATED_PREFIX)) {
+      const related = method.slice(RELATED_PREFIX.length);
+      if (!this.isCompleted(related)) {
+        if (!this.pendingRelatedDiscoveries.has(related)) this.pendingRelatedDiscoveries.set(related, new Set());
+        this.pendingRelatedDiscoveries.get(related).add(id);
+        return [];
+      }
+    }
+
+    if (method === 'related-main') {
+      const related = payload.relatedMainId;
+      if (!related || !this.isCompleted(related)) return [];
+    }
+
+    const methods = m.discovery?.methods || [];
+    if (!methodMatches(methods, method) && method !== 'related-main' && !method.startsWith(RELATED_PREFIX)) return [];
+
+    this.status[id] = MISSION_STATUS.AVAILABLE;
+    this.discoveredBy[id] = payload.source || method;
+    this.discoveredAt[id] = payload.time ?? null;
+    return [{ type: MISSION_EVENT.DISCOVERED, missionId: id, method }];
+  }
+
+  checkProximity(x, z, time = null) {
+    const events = [];
+    for (const m of MISSION_DATA) {
+      if (m.type !== 'optional' || this.getStatus(m.id) !== MISSION_STATUS.HIDDEN || !m.position) continue;
+      const radius = m.discovery?.radiusM ?? 100;
+      const dx = x - m.position.x, dz = z - m.position.z;
+      if (dx * dx + dz * dz <= radius * radius) {
+        events.push(...this.discover(m.id, 'proximity', { source: 'proximity', time }));
+      }
+    }
+    return events;
+  }
+
+  complete(id, payload = {}) {
+    const m = this.getMission(id);
+    if (!m) return result(false, 'mission.notFound');
+    const st = this.getStatus(id);
+    if (st === MISSION_STATUS.HIDDEN) return result(false, 'mission.hidden');
+    if (st === MISSION_STATUS.COMPLETED) return result(false, 'mission.completed');
+    if (m.type === 'main' && !this.isBatchOpen(m.batch)) return result(false, 'mission.batchLocked');
+
+    this.status[id] = MISSION_STATUS.COMPLETED;
+    this.completedAt[id] = payload.time ?? null;
+    if (this.trackedId === id) this.trackedId = null;
+    const events = [{ type: MISSION_EVENT.COMPLETED, missionId: id }];
+
+    for (const change of m.worldChanges || []) this.worldChanges.add(change);
+
+    if (m.unlocksVehicle && !this.unlockedVehicles.includes(m.unlocksVehicle)) {
+      this.unlockedVehicles.push(m.unlocksVehicle);
+      events.push({ type: MISSION_EVENT.VEHICLE_UNLOCKED, vehicleId: m.unlocksVehicle, missionId: id });
+    }
+
+    if (m.type === 'main') {
+      for (const optionalId of this.pendingRelatedDiscoveries.get(id) || []) {
+        if (this.getStatus(optionalId) === MISSION_STATUS.HIDDEN) {
+          events.push(...this.discover(optionalId, `${RELATED_PREFIX}${id}`, { source: `related:${id}`, time: payload.time ?? null }));
+        }
+      }
+      for (const optional of MISSION_DATA) {
+        if (optional.type !== 'optional' || !optional.discovery?.relatedMainIds?.includes(id)) continue;
+        if (this.getStatus(optional.id) === MISSION_STATUS.HIDDEN) {
+          events.push(...this.discover(optional.id, `${RELATED_PREFIX}${id}`, { source: `related:${id}`, time: payload.time ?? null }));
+        }
+      }
+    }
+
+    this._refreshMainBatches(events);
+    return result(true, null, events);
+  }
+
+  serialize() {
+    return {
+      version: 1,
+      status: clone(this.status),
+      discoveredBy: clone(this.discoveredBy),
+      discoveredAt: clone(this.discoveredAt),
+      completedAt: clone(this.completedAt),
+      trackedId: this.trackedId,
+      unlockedVehicles: [...this.unlockedVehicles],
+      worldChanges: [...this.worldChanges],
+      pendingRelatedDiscoveries: Object.fromEntries([...this.pendingRelatedDiscoveries].map(([k, v]) => [k, [...v]])),
+      relatedUnlockable: clone(this.relatedUnlockable || {}),
+    };
+  }
+
+  load(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return this;
+    if (snapshot.status && typeof snapshot.status === 'object') {
+      for (const m of MISSION_DATA) {
+        const s = snapshot.status[m.id];
+        if (s && Object.values(MISSION_STATUS).includes(s)) this.status[m.id] = s;
+      }
+    }
+    if (snapshot.discoveredBy && typeof snapshot.discoveredBy === 'object') this.discoveredBy = clone(snapshot.discoveredBy);
+    if (snapshot.discoveredAt && typeof snapshot.discoveredAt === 'object') this.discoveredAt = clone(snapshot.discoveredAt);
+    if (snapshot.completedAt && typeof snapshot.completedAt === 'object') this.completedAt = clone(snapshot.completedAt);
+    if (Array.isArray(snapshot.unlockedVehicles)) this.unlockedVehicles = [...new Set(['sandrail', ...snapshot.unlockedVehicles])];
+    if (Array.isArray(snapshot.worldChanges)) this.worldChanges = new Set(snapshot.worldChanges);
+    if (snapshot.pendingRelatedDiscoveries && typeof snapshot.pendingRelatedDiscoveries === 'object') {
+      this.pendingRelatedDiscoveries = new Map(Object.entries(snapshot.pendingRelatedDiscoveries).map(([k, v]) => [k, new Set(Array.isArray(v) ? v : [])]));
+    } else this.pendingRelatedDiscoveries = new Map();
+    this.relatedUnlockable = snapshot.relatedUnlockable && typeof snapshot.relatedUnlockable === 'object' ? clone(snapshot.relatedUnlockable) : {};
+    const tracked = snapshot.trackedId;
+    if (tracked && this.getMission(tracked) && this.getStatus(tracked) !== MISSION_STATUS.HIDDEN && this.getStatus(tracked) !== MISSION_STATUS.COMPLETED) {
+      this.trackedId = tracked;
+      this.status[tracked] = MISSION_STATUS.TRACKED;
+    } else this.trackedId = null;
+    // 存档恢复后重算批次开放，兼容旧档中仅记录完成集合的情况。
+    for (const batch of [2, 3]) {
+      if (!this.isBatchOpen(batch)) continue;
+      for (const m of MISSION_DATA) {
+        if (m.type === 'main' && m.batch === batch && this.status[m.id] === MISSION_STATUS.HIDDEN) this.status[m.id] = MISSION_STATUS.AVAILABLE;
+      }
+    }
+    return this;
+  }
+
+  static deserialize(snapshot) { return new MissionSystem(snapshot); }
+}
+
+export function createMissionSystem(initial = null) { return new MissionSystem(initial); }

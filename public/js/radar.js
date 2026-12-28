@@ -1,6 +1,7 @@
 // Radar: heading-up minimap with a shaded-relief view of the dunes and a blip
 // for every computer-driven sandrail and online player.
 import { dune } from './terrain-data.js';
+import { t as T } from './i18n.js';
 
 export class Radar {
   constructor(canvas, terrain) {
@@ -99,8 +100,8 @@ export class Radar {
     // N marker on the rim
     const na = rot - Math.PI / 2; // world north is -z
     const nx = Math.cos(na) * (R - 10 * dpr), ny = Math.sin(na) * (R - 10 * dpr);
-    g.font = `bold ${11 * dpr}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#ffcf7a'; g.fillText('N', nx, ny);
+    g.font = `bold ${11 * dpr}px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#ffcf7a'; g.fillText(T('radar.north'), nx, ny);
     g.restore();
     // rim
     g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2 * dpr;

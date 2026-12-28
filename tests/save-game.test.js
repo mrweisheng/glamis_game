@@ -1,0 +1,317 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  SAVE_VERSION, SAVE_SLOT_COUNT, SAVE_KEY_PREFIX, SAVE_AUTO_INTERVAL_MS,
+  SAVE_REASONS, normalizeSnapshot, createEmptySnapshot, createSaveManager,
+  createAutoSaver, getSaveKey,
+} from '../public/js/save-game.js';
+
+function memoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    map,
+    getItem(key) { return map.has(key) ? map.get(key) : null; },
+    setItem(key, value) { map.set(key, String(value)); },
+    removeItem(key) { map.delete(key); },
+  };
+}
+
+function fullSnapshot(overrides = {}) {
+  return {
+    version: 1,
+    playTimeSec: 4321,
+    missions: {
+      version: 1,
+      status: {
+        M01: 'completed', M02: 'available', M03: 'completed', M04: 'available',
+        M05: 'available', M06: 'hidden', O01: 'available',
+      },
+      unlockedVehicles: ['sandrail', 'pickup'],
+      worldChanges: ['world.m03.northPolePowered', 'world.pickupUnlocked'],
+    },
+    exploration: {
+      version: 1,
+      worldSize: 16384,
+      cellSize: 32,
+      bitmap: 'AQIDBA==',
+      activeNodes: { M03: { type: 'core', x: 650, z: -1250, radius: 800 } },
+    },
+    unlockedVehicles: ['sandrail', 'pickup'],
+    currentVehicle: 'pickup',
+    vehicles: {
+      sandrail: {
+        position: { x: 940, y: 22, z: -800 },
+        yaw: 0.3,
+        physics: { v: [1, 2, 3], q: [0, 0, 0, 1] },
+        driveMode: null,
+      },
+      pickup: {
+        position: { x: 650, y: 18, z: -1250 },
+        yaw: 1.2,
+        physics: { v: [0, 0, 0], q: [0, 0.3, 0, 0.95] },
+        driveMode: '4L',
+      },
+    },
+    lastStablePositions: {
+      sandrail: { x: 938, y: 22, z: -798, yaw: 0.3 },
+      pickup: { x: 648, y: 18, z: -1248, yaw: 1.2 },
+    },
+    settings: {
+      gameplay: { units: 'metric', camera: 'chase', gravity: 1 },
+      audio: { volume: 0.7 },
+    },
+    ...overrides,
+  };
+}
+
+test('提供 3 个存档槽位并返回空槽摘要', () => {
+  const manager = createSaveManager(memoryStorage(), { now: () => 1700000000000 });
+  assert.equal(SAVE_SLOT_COUNT, 3);
+  assert.equal(getSaveKey(1), `${SAVE_KEY_PREFIX}1`);
+  assert.equal(getSaveKey(4), null);
+  const slots = manager.listSlots();
+  assert.equal(slots.length, 3);
+  assert.deepEqual(slots.map((s) => s.slot), [1, 2, 3]);
+  assert.ok(slots.every((s) => s.ok === false && s.empty === true));
+  assert.ok(slots.every((s) => s.reason === SAVE_REASONS.NOT_FOUND));
+});
+
+test('快照完整覆盖任务、探索、双车状态、世界变化与设置', () => {
+  const storage = memoryStorage();
+  let now = 1700000000000;
+  const manager = createSaveManager(storage, { now: () => now });
+  const saved = manager.save(1, fullSnapshot());
+  assert.equal(saved.ok, true);
+  assert.equal(saved.save.version, SAVE_VERSION);
+  assert.equal(saved.save.savedAt, now);
+  assert.ok(saved.bytes > 0);
+  now += 60000;
+
+  const loaded = manager.load(1);
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.save.version, SAVE_VERSION);
+  assert.equal(loaded.save.savedAt, 1700000000000);
+  assert.equal(loaded.save.playTimeSec, 4321);
+  assert.equal(loaded.save.currentVehicle, 'pickup');
+  assert.deepEqual(loaded.save.unlockedVehicles, ['sandrail', 'pickup']);
+  assert.deepEqual(loaded.save.vehicles.sandrail.position, { x: 940, y: 22, z: -800 });
+  assert.deepEqual(loaded.save.vehicles.pickup.position, { x: 650, y: 18, z: -1250 });
+  assert.equal(loaded.save.vehicles.pickup.yaw, 1.2);
+  assert.equal(loaded.save.vehicles.pickup.driveMode, '4L');
+  assert.deepEqual(loaded.save.vehicles.pickup.physics.q, [0, 0.3, 0, 0.95]);
+  assert.equal(loaded.save.vehicles.sandrail.driveMode, null);
+  assert.deepEqual(loaded.save.lastStablePositions.pickup, { x: 648, y: 18, z: -1248, yaw: 1.2 });
+  assert.deepEqual(loaded.save.worldChanges, ['world.m03.northPolePowered', 'world.pickupUnlocked']);
+  assert.deepEqual(loaded.save.nodes.M03, { type: 'core', x: 650, z: -1250, radius: 800 });
+  assert.equal(loaded.save.exploration.bitmap, 'AQIDBA==');
+  assert.equal(loaded.save.missions.status.M03, 'completed');
+  assert.deepEqual(loaded.save.settings, {
+    gameplay: { units: 'metric', camera: 'chase', gravity: 1 },
+    audio: { volume: 0.7 },
+  });
+});
+
+test('快照规范化会回退非法车辆与异常组合并丢弃未知字段', () => {
+  const raw = fullSnapshot({
+    currentVehicle: 'pickup',
+    unlockedVehicles: ['sandrail', 'not-a-car'],
+    extraRuntimeBlob: { huge: true },
+    vehicles: {
+      sandrail: { pos: [940, 21, -800], yaw: 0.2, physics: { ok: true } },
+      pickup: { position: { x: 'bad', y: 0, z: 0 }, driveMode: 'LOCKED' },
+      bogus: { position: { x: 1, y: 2, z: 3 } },
+    },
+  });
+  const normalized = normalizeSnapshot(raw, { now: 123456 });
+  assert.equal(normalized.currentVehicle, 'sandrail', '未解锁车辆不能被选为当前车辆');
+  assert.deepEqual(normalized.unlockedVehicles, ['sandrail']);
+  assert.equal('extraRuntimeBlob' in normalized, false);
+  assert.equal('bogus' in normalized.vehicles, false);
+  assert.deepEqual(normalized.vehicles.sandrail.position, { x: 940, y: 21, z: -800 });
+  assert.equal(normalized.vehicles.pickup.driveMode, '4H');
+  assert.equal(normalized.vehicles.pickup.position, null);
+});
+
+test('新档默认沙地车出生于指定出生点，皮卡保留固定落点并默认 4H', () => {
+  const empty = createEmptySnapshot({ now: 1000 });
+  assert.equal(empty.savedAt, 1000);
+  assert.equal(empty.currentVehicle, 'sandrail');
+  assert.deepEqual(empty.unlockedVehicles, ['sandrail']);
+  assert.deepEqual(empty.vehicles.sandrail.position, { x: 940, y: 0, z: -800 });
+  assert.equal(empty.vehicles.pickup.driveMode, '4H');
+  assert.deepEqual(empty.vehicles.pickup.position, { x: 671, y: 0, z: -1273 });
+  assert.deepEqual(empty.lastStablePositions.pickup, { x: 671, y: 0, z: -1273, yaw: 0 });
+  assert.equal(empty.missions.status, undefined);
+});
+
+test('槽位摘要包含解锁、主线进度、可选发现、节点与游玩时间', () => {
+  const manager = createSaveManager(memoryStorage(), { now: () => 5000 });
+  manager.save(2, fullSnapshot());
+  const summary = manager.getSummary(2);
+  assert.equal(summary.ok, true);
+  assert.deepEqual(summary.summary, {
+    savedAt: 5000,
+    playTimeSec: 4321,
+    currentVehicle: 'pickup',
+    unlockedVehicles: ['sandrail', 'pickup'],
+    pickupUnlocked: true,
+    mainCompleted: 2,
+    mainTotal: 6,
+    optionalDiscovered: 1,
+    nodesActivated: 1,
+  });
+});
+
+test('损坏或未来版本存档安全回退且不抛出异常', async () => {
+  const broken = memoryStorage({
+    [`${SAVE_KEY_PREFIX}1`]: '{not json',
+    [`${SAVE_KEY_PREFIX}2`]: JSON.stringify({ version: SAVE_VERSION + 9, missions: {} }),
+    [`${SAVE_KEY_PREFIX}3`]: JSON.stringify(null),
+  });
+  const manager = createSaveManager(broken, { now: () => 10 });
+  assert.deepEqual(manager.load(1), {
+    ok: false, slot: 1, empty: false, reason: SAVE_REASONS.CORRUPT, save: null,
+  });
+  assert.deepEqual(manager.load(2), {
+    ok: false, slot: 2, empty: false, reason: SAVE_REASONS.INCOMPATIBLE, save: null,
+  });
+  assert.deepEqual(manager.load(3), {
+    ok: false, slot: 3, empty: false, reason: SAVE_REASONS.CORRUPT, save: null,
+  });
+  assert.equal(manager.getSummary(1).summary, null);
+  assert.equal(manager.getSummary(1).reason, SAVE_REASONS.CORRUPT);
+});
+
+test('旧版无版本字段存档可迁移字段别名并保留安全默认值', () => {
+  const storage = memoryStorage({
+    [`${SAVE_KEY_PREFIX}1`]: JSON.stringify({
+      playTimeSec: 77,
+      missionState: {
+        status: { M03: 'completed', M04: 'available' },
+        unlockedVehicles: ['sandrail', 'pickup'],
+        worldChanges: ['world.pickupUnlocked'],
+      },
+      explorationState: {
+        version: 1,
+        bitmap: 'AQID',
+        activeNodes: { M03: { type: 'core', x: 650, z: -1250, radius: 800 } },
+      },
+      player: { position: [650, 18, -1250], yaw: 1.4, physics: { gear: 1 } },
+      lastStablePosition: { x: 650, y: 18, z: -1250, yaw: 1.4 },
+      settings: { gravity: 1 },
+    }),
+  });
+  const manager = createSaveManager(storage, { now: () => 9999 });
+  const loaded = manager.load(1);
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.migratedFrom, 0);
+  assert.equal(loaded.save.version, SAVE_VERSION);
+  assert.equal(loaded.save.savedAt, 9999);
+  assert.equal(loaded.save.playTimeSec, 77);
+  assert.equal(loaded.save.missions.status.M03, 'completed');
+  assert.deepEqual(loaded.save.unlockedVehicles, ['sandrail', 'pickup']);
+  assert.equal(loaded.save.currentVehicle, 'sandrail', '旧档未指定当前车时回退沙地车');
+  assert.deepEqual(loaded.save.vehicles.sandrail.position, { x: 650, y: 18, z: -1250 });
+  assert.equal(loaded.save.vehicles.sandrail.yaw, 1.4);
+  assert.equal(loaded.save.vehicles.pickup.driveMode, '4H');
+  assert.deepEqual(loaded.save.lastStablePositions.sandrail, { x: 650, y: 18, z: -1250, yaw: 1.4 });
+  assert.equal(loaded.save.nodes.M03.type, 'core');
+  assert.equal(loaded.save.settings.gameplay.audio, undefined);
+});
+
+test('非法槽位、非法快照与存储异常均返回明确失败结果', () => {
+  const storage = memoryStorage();
+  const manager = createSaveManager(storage, { now: () => 1 });
+  assert.equal(manager.save(0, {}).reason, SAVE_REASONS.INVALID_SLOT);
+  assert.equal(manager.save(4, {}).reason, SAVE_REASONS.INVALID_SLOT);
+  assert.equal(manager.save('abc', {}).reason, SAVE_REASONS.INVALID_SLOT);
+  assert.equal(manager.save(1, null).reason, SAVE_REASONS.INVALID_SNAPSHOT);
+  assert.equal(manager.save(1, []).reason, SAVE_REASONS.INVALID_SNAPSHOT);
+  assert.equal(manager.load(0).reason, SAVE_REASONS.INVALID_SLOT);
+
+  const throwing = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('quota'); },
+    removeItem() { throw new Error('denied'); },
+  };
+  const failed = createSaveManager(throwing);
+  assert.equal(failed.load(1).reason, SAVE_REASONS.STORAGE_ERROR);
+  assert.equal(failed.save(1, {}).reason, SAVE_REASONS.STORAGE_ERROR);
+  assert.equal(failed.deleteSlot(1).reason, SAVE_REASONS.STORAGE_ERROR);
+});
+
+test('删除与重置槽位可清空指定槽位且不影响其他槽位', () => {
+  const storage = memoryStorage();
+  const manager = createSaveManager(storage, { now: () => 50 });
+  manager.save(1, fullSnapshot());
+  manager.save(2, fullSnapshot({ playTimeSec: 2 }));
+  assert.equal(manager.deleteSlot(1).ok, true);
+  assert.equal(manager.load(1).empty, true);
+  assert.equal(manager.load(2).ok, true);
+  assert.equal(manager.resetSlot(2).ok, true);
+  assert.equal(manager.load(2).empty, true);
+  const rewritten = manager.resetSlot(3, createEmptySnapshot({ now: 60 }));
+  assert.equal(rewritten.ok, true);
+  assert.equal(manager.load(3).save.playTimeSec, 0);
+});
+
+test('自动保存控制器按间隔保存、页面隐藏立即保存并可停止', () => {
+  const storage = memoryStorage();
+  const manager = createSaveManager(storage, { now: () => 10000 });
+  let tick = null;
+  let cleared = false;
+  const saver = createAutoSaver({
+    manager,
+    getSnapshot: () => fullSnapshot(),
+    intervalMs: SAVE_AUTO_INTERVAL_MS,
+    setIntervalFn: (fn, ms) => {
+      assert.equal(ms, SAVE_AUTO_INTERVAL_MS);
+      tick = fn;
+      return 77;
+    },
+    clearIntervalFn: (id) => { assert.equal(id, 77); cleared = true; },
+  });
+  assert.equal(saver.isRunning(), false);
+  assert.equal(saver.start(1).ok, true);
+  assert.equal(saver.isRunning(), true);
+  assert.equal(typeof tick, 'function');
+  tick();
+  assert.equal(SAVE_AUTO_INTERVAL_MS >= 30000 && SAVE_AUTO_INTERVAL_MS <= 60000, true);
+  assert.equal(manager.load(1).ok, true);
+
+  storage.map.clear();
+  assert.equal(saver.notifyVisibility(false).skipped, true);
+  assert.equal(manager.load(1).empty, true);
+  assert.equal(saver.notifyVisibility(true).ok, true);
+  assert.equal(manager.load(1).ok, true);
+  assert.equal(saver.stop().stopped, true);
+  assert.equal(cleared, true);
+  assert.equal(saver.isRunning(), false);
+  assert.equal(saver.start(9).reason, SAVE_REASONS.INVALID_SLOT);
+});
+
+test('自动保存快照或存储失败时通过 onError 汇报', () => {
+  const errors = [];
+  const manager = createSaveManager({
+    getItem() { return null; },
+    setItem() { throw new Error('full'); },
+    removeItem() {},
+  });
+  const saver = createAutoSaver({
+    manager,
+    getSnapshot: () => ({ currentVehicle: 'sandrail' }),
+    onError: (failure) => errors.push(failure),
+  });
+  const result = saver.flush(1);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, SAVE_REASONS.STORAGE_ERROR);
+  assert.equal(errors.length, 1);
+
+  const badSnapshot = createAutoSaver({
+    manager,
+    getSnapshot: () => { throw new Error('broken runtime'); },
+    onError: (failure) => errors.push(failure),
+  });
+  assert.equal(badSnapshot.flush(1).reason, SAVE_REASONS.INVALID_SNAPSHOT);
+  assert.equal(errors.length, 2);
+});

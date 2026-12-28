@@ -2,6 +2,7 @@
 // Every action has two keyboard keys and two controller inputs. A controller
 // input is a button ('b7') or one direction of a stick axis ('a0-', 'a0+').
 // Saved in this browser only, so each player keeps their own layout.
+import { tr, t } from './i18n.js';
 
 const KEY = 'glamis-bindings-v1';
 
@@ -13,17 +14,20 @@ export const ACTIONS = [
   { id: 'handbrake', label: 'Handbrake', group: 'Driving' },
   { id: 'shiftUp', label: 'Shift up', group: 'Driving' },
   { id: 'shiftDown', label: 'Shift down', group: 'Driving' },
+  { id: 'driveMode', label: 'Switch 4H / 4L', group: 'Driving' },
+  { id: 'interact', label: 'Interact / hold', group: 'Other' },
+  { id: 'map', label: 'Exploration map', group: 'Other' },
   { id: 'camera', label: 'Change camera', group: 'Other' },
   { id: 'reset', label: 'Flip back upright', group: 'Other' },
+  // 脱困入口：默认不占键位，只能从暂停菜单触发；玩家可自行绑定。
+  { id: 'recover', label: 'Recover to last stable spot', group: 'Other' },
   { id: 'lights', label: 'Light bars on / off', group: 'Other' },
-  { id: 'teleport', label: 'Next teleport spot', group: 'Other' },
   { id: 'wheelie', label: 'Wheelie control on / off', group: 'Other' },
   { id: 'assist', label: 'Countersteer assist on / off', group: 'Other' },
   { id: 'time', label: 'Time of day / night', group: 'Other' },
   { id: 'hud', label: 'Hide HUD', group: 'Other' },
   { id: 'help', label: 'Hide help', group: 'Other' },
   { id: 'name', label: 'Driver name', group: 'Other' },
-  { id: 'record', label: 'Record video on / off', group: 'Other' },
 ];
 
 export const DEFAULT_BINDINGS = {
@@ -34,17 +38,19 @@ export const DEFAULT_BINDINGS = {
   handbrake: { keys: ['Space', null], pad: ['b1', 'b0'] },
   shiftUp: { keys: ['KeyE', null], pad: ['b5', null] },
   shiftDown: { keys: ['KeyQ', null], pad: ['b4', null] },
+  driveMode: { keys: ['KeyX', null], pad: ['b13', null] },
+  interact: { keys: ['KeyF', null], pad: ['b2', null] },
+  map: { keys: ['Tab', null], pad: ['b10', null] },
   camera: { keys: ['KeyC', null], pad: ['b3', null] },
   reset: { keys: ['KeyR', null], pad: ['b8', null] },
+  recover: { keys: [null, null], pad: [null, null] },
   lights: { keys: ['KeyN', null], pad: ['b12', null] },
-  teleport: { keys: ['KeyL', null], pad: ['b13', null] },
   wheelie: { keys: ['KeyV', null], pad: [null, null] },
   assist: { keys: ['KeyG', null], pad: [null, null] },
   time: { keys: ['KeyT', null], pad: [null, null] },
   hud: { keys: ['KeyH', null], pad: [null, null] },
   help: { keys: ['F1', 'Slash'], pad: [null, null] },
   name: { keys: ['KeyP', null], pad: [null, null] },
-  record: { keys: ['KeyK', 'F8'], pad: [null, null] },
 };
 
 // keys and buttons that always open the menu, so nobody can lock themselves out
@@ -57,8 +63,9 @@ export function loadBindings() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { s = {}; }
   const b = clone(DEFAULT_BINDINGS);
+  const s0 = s && typeof s === 'object' ? s : {};
   for (const id of Object.keys(b)) {
-    const v = s[id];
+    const v = s0[id];
     if (!v) continue;
     if (Array.isArray(v.keys)) b[id].keys = [v.keys[0] ?? null, v.keys[1] ?? null];
     if (Array.isArray(v.pad)) b[id].pad = [v.pad[0] ?? null, v.pad[1] ?? null];
@@ -112,10 +119,10 @@ const KEY_NAMES = { Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft:
   ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Left Alt', AltRight: 'Right Alt', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', CapsLock: 'Caps Lock' };
 export function keyName(code) {
   if (!code) return '-';
-  if (KEY_NAMES[code]) return KEY_NAMES[code];
+  if (KEY_NAMES[code]) return tr(KEY_NAMES[code]);
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
-  if (/^Numpad/.test(code)) return 'Num ' + code.slice(6);
+  if (/^Numpad/.test(code)) return t('key.numpad', { n: code.slice(6) });
   return code;
 }
 const PAD_NAMES = ['A / Cross', 'B / Circle', 'X / Square', 'Y / Triangle', 'LB / L1', 'RB / R1', 'LT / L2', 'RT / R2', 'Back / Share', 'Start / Options',
@@ -123,8 +130,9 @@ const PAD_NAMES = ['A / Cross', 'B / Circle', 'X / Square', 'Y / Triangle', 'LB 
 const AXIS_NAMES = [['Left stick left', 'Left stick right'], ['Left stick up', 'Left stick down'], ['Right stick left', 'Right stick right'], ['Right stick up', 'Right stick down']];
 export function padName(code) {
   if (!code) return '-';
-  if (code[0] === 'b') return PAD_NAMES[+code.slice(1)] || 'Button ' + code.slice(1);
+  if (code[0] === 'b') { const n = +code.slice(1); return PAD_NAMES[n] ? tr(PAD_NAMES[n]) : t('pad.button', { n }); }
   const m = /^a(\d+)([+-])$/.exec(code);
   if (!m) return code;
-  return AXIS_NAMES[+m[1]]?.[m[2] === '+' ? 1 : 0] || `Axis ${m[1]} ${m[2]}`;
+  const axis = AXIS_NAMES[+m[1]]?.[m[2] === '+' ? 1 : 0];
+  return axis ? tr(axis) : t('pad.axis', { a: m[1], d: m[2] });
 }

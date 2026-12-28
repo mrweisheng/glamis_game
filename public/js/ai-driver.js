@@ -3,6 +3,7 @@
 // wandering between waypoints in the dunes near the player.
 import * as THREE from 'three';
 import { SandrailPhysics } from './vehicle-physics.js';
+import { tr } from './i18n.js';
 
 const NAMES = ['Dusty', 'Paddle Pete', 'Big Mike', 'Sand Shark', 'Roostmaster', 'Gecko', 'Olds Hill', 'Dune Goon',
   'Sidewinder', 'Mad Max', 'Hot Sauce', 'Wheelie Will', 'Cactus Jack', 'Brawley Boy'];
@@ -15,7 +16,7 @@ export class AIDriver {
   constructor(terrain, index, spec) {
     this.terrain = terrain;
     this.car = spec ? new SandrailPhysics(terrain, spec) : new SandrailPhysics(terrain);
-    this.name = NAMES[index % NAMES.length];
+    this.name = tr(NAMES[index % NAMES.length]);
     this.tint = TINTS[index % TINTS.length];
     // personality
     this.cruise = 16 + Math.random() * 16;     // m/s on the flats (36..72 mph)

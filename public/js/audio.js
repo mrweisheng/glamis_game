@@ -13,6 +13,11 @@
 // `rpm` is the engine speed the recording was made at: playback speed is the game's rpm over it.
 // `loop` is the part of the file that repeats (seconds, from the start; negative = from the end),
 // `xfade` how long the end blends into the start so the loop has no click.
+//
+// Vehicle tone and surface response come from audio-mix.js: the sandrail on sand keeps the exact baseline
+// values, the pickup uses the synth with its own profile, and hard surfaces add a rolling layer.
+import { VOICE_PROFILES, SAND_SOUND_BASELINE } from './audio-mix.js';
+
 const SOUNDS = {
   idle:          { rpm: 1490, loop: [0.10, 13.0], xfade: 0.30 },
   full_throttle: { rpm: 6200, loop: [2.40, 6.90], xfade: 0.20 }, // skips the shift dip at 2.1 s
@@ -25,9 +30,15 @@ const IDLE_RPM = 900; // the game's rpm when sitting (idleRpm 1000 less converte
 
 // one AudioContext and one decoded copy of each file, shared by the player's and the bots' engines
 let sharedCtx = null, sharedSamples = null;
-// the in-game video recorder taps the master of every engine (player and computer cars)
-const masters = [];
-let recDest = null;
+// the shared context, also used by the one-shot sound bus (audio-sfx.js)
+export function audioContext() {
+  if (!sharedCtx) {
+    sharedCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // a hidden tab stops drawing frames, so update() would leave the engine stuck where it was
+    document.addEventListener('visibilitychange', () => { if (document.hidden) sharedCtx.suspend(); else sharedCtx.resume(); });
+  }
+  return sharedCtx;
+}
 // the listener (the camera) for 3D engine voices
 export function setListener(pos, fwd, up) {
   if (!sharedCtx) return;
@@ -37,11 +48,6 @@ export function setListener(pos, fwd, up) {
     L.forwardX.setTargetAtTime(fwd.x, t, 0.02); L.forwardY.setTargetAtTime(fwd.y, t, 0.02); L.forwardZ.setTargetAtTime(fwd.z, t, 0.02);
     L.upX.setTargetAtTime(up.x, t, 0.02); L.upY.setTargetAtTime(up.y, t, 0.02); L.upZ.setTargetAtTime(up.z, t, 0.02);
   } else { L.setPosition(pos.x, pos.y, pos.z); L.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z); }
-}
-export function audioRecordStream() {
-  if (!sharedCtx) return null;
-  if (!recDest) { recDest = sharedCtx.createMediaStreamDestination(); for (const m of masters) m.connect(recDest); }
-  return recDest.stream;
 }
 
 // the server lists assets/audio/ as JSON, so optional files that are not there are never requested
@@ -114,21 +120,37 @@ export class EngineAudio {
     this.nearby = nearby;
     this.samples = null; // { idle, full, off, near } -> { src, g, flt?, rpm } once loaded
     this.synthMix = 1;
+    this.voice = VOICE_PROFILES.sandrail;        // 音色：沙地车 / 皮卡 4H / 皮卡 4L
+    this.sound = { ...SAND_SOUND_BASELINE };     // 地表听感：沙地为基准
+    this.paused = false;                         // 菜单或地图打开时静音
   }
 
   setVolume(v) {
     this.volume = v;
-    if (this.master) this.master.gain.setTargetAtTime(0.55 * v, this.ctx.currentTime, 0.05);
+    if (this.master) this.master.gain.setTargetAtTime(this.paused ? 0 : 0.55 * v, this.ctx.currentTime, 0.05);
+  }
+
+  // 车辆音色（audio-mix.js 的 engineVoiceProfile 结果）；切换车辆或四驱模式时调用。
+  setVoice(voice) {
+    if (voice) this.voice = voice;
+  }
+
+  // 地表听感（audio-mix.js 的 surfaceSoundParams 结果）；每帧与物理使用同一份参数。
+  setSurface(sound) {
+    if (sound) this.sound = sound;
+  }
+
+  // 世界暂停时不播放环境循环：菜单与地图打开期间把这一路静音，恢复后回到设置音量。
+  setPaused(paused) {
+    const next = !!paused;
+    if (next === this.paused) return;
+    this.paused = next;
+    if (this.master) this.master.gain.setTargetAtTime(next ? 0 : 0.55 * this.volume, this.ctx.currentTime, 0.08);
   }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
-    if (!sharedCtx) {
-      sharedCtx = new (window.AudioContext || window.webkitAudioContext)();
-      // a hidden tab stops drawing frames, so update() would leave the engine stuck where it was
-      document.addEventListener('visibilitychange', () => { if (document.hidden) sharedCtx.suspend(); else sharedCtx.resume(); });
-    }
-    const ctx = sharedCtx;
+    const ctx = audioContext();
     ctx.resume();
     this.ctx = ctx;
     const master = ctx.createGain(); master.gain.value = 0.55 * this.volume;
@@ -140,7 +162,6 @@ export class EngineAudio {
       this.panner = out;
     }
     out.connect(ctx.destination);
-    masters.push(out); if (recDest) out.connect(recDest);
     this.master = master;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(master);
     this.comp = comp;
@@ -202,6 +223,8 @@ export class EngineAudio {
       const gG = ctx.createGain(); gG.gain.value = 0;
       grit.connect(gf); gf.connect(gG); gG.connect(comp); grit.start();
       this.grit = { src: grit, g: gG };
+      // 硬地连续滚动声：沙地下为 0（audio-mix.js），因此不改变沙地车基线
+      this.roll = mkNoise('bandpass', 700, 0.9);
     }
     this.enabled = true;
 
@@ -230,11 +253,7 @@ export class EngineAudio {
       off: voice('off_throttle'),
       near: this.nearby ? voice('nearby') : null,
     };
-    this.synthMix = 0;
-    this.engGain.gain.setTargetAtTime(0, t, 0.1);
-    this.whineGain.gain.setTargetAtTime(0, t, 0.1);
-    // the synth engine is silent from here on: stop its oscillators so they cost nothing
-    for (const o of [...this.osc, this.lfo, this.whine]) o.stop(t + 0.6);
+    // 采样与合成两条路都留着：update() 按当前音色决定用哪一条（皮卡没有采样，只能用合成）。
   }
 
   // current mix, for tests: gains and playback rates as the audio thread has them
@@ -242,10 +261,13 @@ export class EngineAudio {
     const s = this.samples, v = (x) => x ? +x.g.gain.value.toFixed(3) : null;
     return {
       enabled: this.enabled, state: this.ctx?.state, samples: !!s, synthMix: this.synthMix,
+      voice: this.voice?.id ?? null, paused: this.paused,
+      surface: { ...this.sound },
       idleGain: v(s?.idle), fullGain: v(s?.full), offGain: v(s?.off), nearGain: v(s?.near),
       idleRate: s?.idle ? +s.idle.src.playbackRate.value.toFixed(3) : null,
       fullRate: s?.full ? +s.full.src.playbackRate.value.toFixed(3) : null,
       fullCutoff: s?.full?.flt ? Math.round(s.full.flt.frequency.value) : null,
+      rollGain: this.roll ? +this.roll.g.gain.value.toFixed(3) : null,
       master: this.master ? +this.master.gain.value.toFixed(3) : null,
     };
   }
@@ -260,26 +282,28 @@ export class EngineAudio {
   thump(strength) {
     if (!this.enabled || this.nearby || strength < 0.05) return;
     const ctx = this.ctx, t = ctx.currentTime, s = Math.min(1, strength);
+    const v = this.voice, sf = this.sound;
+    const pitch = v.thumpPitch * sf.thumpPitch, decay = v.thumpDecay, level = Math.min(1.2, sf.thump);
     const o = ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(95 + 40 * s, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9 * s, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-    o.connect(g); g.connect(this.comp); o.start(t); o.stop(t + 0.35);
+    o.frequency.setValueAtTime((95 + 40 * s) * pitch, t); o.frequency.exponentialRampToValueAtTime(38 * pitch, t + 0.18 * decay);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.min(1.2, 0.9 * s * level), t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32 * decay);
+    o.connect(g); g.connect(this.comp); o.start(t); o.stop(t + 0.35 * decay);
     const n = ctx.createBufferSource(); n.buffer = this.noiseBuf; n.playbackRate.value = 0.6;
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + 1400 * s;
-    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.25 * s, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12 + 0.1 * s);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = (900 + 1400 * s) * pitch;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(Math.min(0.5, 0.25 * s * level), t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12 + 0.1 * s);
     n.connect(f); f.connect(ng); ng.connect(this.comp); n.start(t, Math.random()); n.stop(t + 0.3);
   }
 
   // gear change: a mechanical clunk through the chassis
   shiftClunk(up) {
     if (!this.enabled || this.nearby) return;
-    const ctx = this.ctx, t = ctx.currentTime;
+    const ctx = this.ctx, t = ctx.currentTime, k = this.voice.clunkGain;
     const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = up ? 520 : 420; f.Q.value = 2.5;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.min(0.6, 0.35 * k), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
     n.connect(f); f.connect(g); g.connect(this.comp); n.start(t, Math.random()); n.stop(t + 0.12);
-    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.07);
-    const og = ctx.createGain(); og.gain.setValueAtTime(0.25, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(160 * this.voice.thumpPitch, t); o.frequency.exponentialRampToValueAtTime(70 * this.voice.thumpPitch, t + 0.07);
+    const og = ctx.createGain(); og.gain.setValueAtTime(Math.min(0.5, 0.25 * k), t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
     o.connect(og); og.connect(this.comp); o.start(t); o.stop(t + 0.1);
   }
 
@@ -287,22 +311,30 @@ export class EngineAudio {
   update(rpm, throttle, roost, speed, spray = 0, windK = 1) {
     if (!this.enabled) return;
     const t = this.ctx.currentTime, k = 0.05;
-    if (this.samples) this.updateSamples(rpm, throttle, t);
-    const sm = this.synthMix;
+    const v = this.voice, sf = this.sound;
+    // 采样只属于沙地车；皮卡没有采样，走合成。切换车辆时两条路都保持存活。
+    const useSamples = !!(this.samples && v.useSamples);
+    if (useSamples) this.updateSamples(rpm, throttle, t);
+    else if (this.samples) this._muteSamples(t);
+    const sm = this.synthMix = useSamples ? 0 : 1;
     if (sm) {
-      const fire = rpm / 60 * 4; // V8: 4 power pulses per crank revolution
+      const fire = rpm / 60 * v.pulsesPerRev; // 沙地车 V8 每转 4 个做功脉冲，皮卡四缸 2 个
       this.osc[0].frequency.setTargetAtTime(fire, t, k);
       this.osc[1].frequency.setTargetAtTime(fire * 1.006, t, k);
       this.osc[2].frequency.setTargetAtTime(fire * 0.5, t, k);
       this.osc[3].frequency.setTargetAtTime(fire * 0.25, t, k);
       this.lfo.frequency.setTargetAtTime(rpm / 120, t, k);
-      this.lfoGain.gain.setTargetAtTime(rpm < 1600 ? 0.35 : 0.08, t, 0.2);
-      this.lp.frequency.setTargetAtTime(350 + throttle * 2200 + rpm * 0.25, t, k);
-      this.engGain.gain.setTargetAtTime(sm * (0.18 + throttle * 0.32 + rpm / 7500 * 0.25), t, k);
+      this.lfoGain.gain.setTargetAtTime((rpm < 1600 ? 0.35 : 0.08) * v.lope, t, 0.2);
+      this.lp.frequency.setTargetAtTime((350 + throttle * 2200 + rpm * 0.25) * v.lowpassScale, t, k);
+      const rNorm = rpm / v.refRpm;
+      const rn = Math.min(rNorm, 1);
+      // 低转负载声：4L 更明显，不改油门与物理。
+      const load = v.lowRpmBoost * Math.max(0, 1 - rn);
+      this.engGain.gain.setTargetAtTime(sm * v.gain * (0.18 + throttle * 0.32 + rNorm * 0.25 + load), t, k);
       this.whine.frequency.setTargetAtTime(rpm / 60 * 7.5, t, k);
-      this.whineGain.gain.setTargetAtTime(sm * Math.min(rpm / 7500, 1) ** 2 * (0.012 + throttle * 0.03), t, k);
+      this.whineGain.gain.setTargetAtTime(sm * v.whine * rn ** 2 * (0.012 + throttle * 0.03), t, k);
     }
-    this.roost.g.gain.setTargetAtTime(Math.min(roost / 15, 1) * 0.35, t, 0.08);
+    this.roost.g.gain.setTargetAtTime(Math.min(roost / 15, 1) * 0.35 * sf.roost, t, 0.08);
     const sp = Math.min(speed / 55, 1);
     this.wind.g.gain.setTargetAtTime(sp * sp * 0.3 + 0.02 * windK, t, 0.2);
     this.wind.flt.frequency.setTargetAtTime(300 + speed * 22, t, 0.2);
@@ -310,12 +342,24 @@ export class EngineAudio {
       this.windHi.g.gain.setTargetAtTime(Math.max(0, (speed - 20) / 35) ** 2 * 0.07, t, 0.3);
       this.windHi.flt.frequency.setTargetAtTime(1800 + speed * 25, t, 0.3);
       this.gust.gain.setTargetAtTime((0.02 + sp * 0.06) * windK, t, 0.5);
-      this.spray.g.gain.setTargetAtTime(Math.min(1, spray) * 0.12, t, 0.06);
-      this.grit.g.gain.setTargetAtTime(Math.min(1, spray) * 0.5, t, 0.05);
-      this.grit.src.playbackRate.setTargetAtTime(0.7 + Math.min(1, spray) * 0.8, t, 0.1);
+      this.spray.g.gain.setTargetAtTime(Math.min(1, spray) * 0.12 * sf.spray, t, 0.06);
+      this.grit.g.gain.setTargetAtTime(Math.min(1, spray) * 0.5 * sf.grit, t, 0.05);
+      // 沙地为 1 时保持原播放速率；砾石更碎、裸岩更疏。
+      this.grit.src.playbackRate.setTargetAtTime((0.7 + Math.min(1, spray) * 0.8) * (1 + (sf.grit - 1) * 0.3), t, 0.1);
+      // 硬地连续滚动声；沙地为 0，不改变沙地车基线。
+      this.roll.g.gain.setTargetAtTime(sf.roll * Math.min(speed / 30, 1) * 0.14, t, 0.15);
+      this.roll.flt.frequency.setTargetAtTime(520 + speed * 14, t, 0.2);
     }
-    this.intake.g.gain.setTargetAtTime((0.25 + 0.75 * sm) * throttle * 0.08 * rpm / 7500, t, k);
+    this.intake.g.gain.setTargetAtTime((0.25 + 0.75 * sm) * throttle * 0.08 * rpm / v.refRpm, t, k);
     this.intake.flt.frequency.setTargetAtTime(200 + rpm * 0.12, t, k);
+  }
+
+  // 采样这一路静音（皮卡用合成时）
+  _muteSamples(t) {
+    const s = this.samples;
+    for (const part of [s.idle, s.full, s.off, s.near]) {
+      if (part) part.g.gain.setTargetAtTime(0, t, 0.05);
+    }
   }
 
   updateSamples(rpm, throttle, t) {

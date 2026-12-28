@@ -10,6 +10,7 @@
 // changes, so computer cars of the same model keep the static model.
 import * as THREE from 'three';
 import { CABIN } from './gltf-sandrail.js';
+import { tr, t as T, isZh } from './i18n.js';
 
 export const LAYER_ARMS = 1;     // driver's arms: main camera only (not in the mirrors)
 export const LAYER_MIRROR = 2;   // mirror glass: main camera only (never into its own render target)
@@ -303,10 +304,11 @@ export class CockpitLive {
 
 // ------------------------------------------------------------------ race dash (screen_dash.png layout)
 function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-const FONT = 'Inter, "DejaVu Sans", Arial, sans-serif';
+const FONT = 'Inter, "DejaVu Sans", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif';
 
 function drawDash(g, W, H, s, boost) {
   const k = W / 1024;
+  const zh = isZh();
   g.setTransform(k, 0, 0, k, 0, 0);
   g.fillStyle = '#07080b'; g.fillRect(0, 0, 1024, 512);
   // shift lights: 0..8 k rpm, green -> yellow from 4.8 k -> red from 6.6 k
@@ -321,35 +323,43 @@ function drawDash(g, W, H, s, boost) {
   g.fillStyle = '#c8ccd2'; g.font = `600 17px ${FONT}`; g.textAlign = 'center';
   for (let i = 0; i <= 8; i++) g.fillText(String(i), 40 + i * 118, 116);
   g.fillStyle = '#4a4e57'; g.fillRect(30, 128, 964, 2);
-  // speed (left), gear (orange box), rpm (right)
-  const mph = Math.round(Math.abs(s.speed || 0) * 2.23694);
+  // speed (left), gear (orange box), rpm (right); Chinese UI uses km/h, bar and °C
+  const spd = Math.abs(s.speed || 0) * (zh ? 3.6 : 2.23694);
   g.fillStyle = '#b8bcc4'; g.font = `700 22px ${FONT}`; g.textAlign = 'left';
-  g.fillText('SPEED', 60, 170); g.fillText('RPM', 650, 170);
-  g.fillText('MPH', 322, 352);
+  g.fillText(tr('SPEED'), 60, 170); g.fillText(tr('RPM'), 650, 170);
+  g.fillText(T('dash.unit.mph'), 322, 352);
   g.fillStyle = '#ffffff'; g.font = `800 150px ${FONT}`; g.textAlign = 'right';
-  g.fillText(String(mph), 378, 308, 300);
+  g.fillText(String(Math.round(spd)), 378, 308, 300);
   g.fillText(String(Math.round(rpm / 10) * 10), 968, 308, 330);
   g.strokeStyle = '#ff6a1a'; g.lineWidth = 5; rr(g, 414, 142, 196, 238, 16); g.stroke();
-  g.fillStyle = '#ff8a2a'; g.font = `700 22px ${FONT}`; g.textAlign = 'center'; g.fillText('GEAR', 512, 168);
+  g.fillStyle = '#ff8a2a'; g.font = `700 22px ${FONT}`; g.textAlign = 'center'; g.fillText(tr('GEAR'), 512, 168);
   const gear = s.gear === -1 ? 'R' : s.gear === 0 ? 'N' : String(s.gear ?? 1);
   g.fillStyle = '#ffffff'; g.font = `900 190px ${FONT}`; g.fillText(gear, 512, 344, 170);
   g.fillStyle = '#ff9a40'; g.font = `700 24px ${FONT}`; g.textAlign = 'right';
-  g.fillText(`BOOST ${Math.max(0, boost).toFixed(1)} PSI`, 968, 352);
+  const boostVal = Math.max(0, boost) * (zh ? 0.0689476 : 1);
+  g.fillText(T('dash.boost', { v: boostVal.toFixed(1), u: zh ? 'bar' : 'PSI' }), 968, 352);
   // status dots: lights / traction / check
   [['#33e7ff', 1], ['#1f8a2a', 0.35], ['#8a2a1f', 0.35]].forEach(([c, a], i) => { g.globalAlpha = a; g.fillStyle = c; g.beginPath(); g.arc(58 + i * 34, 364, 12, 0, 7); g.fill(); });
   g.globalAlpha = 1;
   // engine cells
   const t = performance.now() / 1000, load = Math.min(1, rpm / 7000);
-  const cells = [['WATER', '°F', 188 + 14 * load + Math.sin(t * 0.05) * 2], ['OIL P', 'PSI', 22 + 52 * load], ['OIL T', '°F', 214 + 16 * load],
-    ['FUEL', '%', 74], ['TRANS', '°F', 176 + 10 * load], ['VOLTS', 'V', 14.1 - 0.2 * load]];
-  cells.forEach(([lab, unit, val], i) => {
+  const f2c = (f) => (f - 32) * 5 / 9;
+  const cells = [
+    { id: 'water', lab: 'WATER', unit: zh ? '°C' : '°F', val: zh ? f2c(188 + 14 * load + Math.sin(t * 0.05) * 2) : 188 + 14 * load + Math.sin(t * 0.05) * 2, dec: 0 },
+    { id: 'oilp', lab: 'OIL P', unit: zh ? 'bar' : 'PSI', val: zh ? (22 + 52 * load) * 0.0689476 : 22 + 52 * load, dec: zh ? 1 : 0 },
+    { id: 'oilt', lab: 'OIL T', unit: zh ? '°C' : '°F', val: zh ? f2c(214 + 16 * load) : 214 + 16 * load, dec: 0 },
+    { id: 'fuel', lab: 'FUEL', unit: '%', val: 74, dec: 0 },
+    { id: 'trans', lab: 'TRANS', unit: zh ? '°C' : '°F', val: zh ? f2c(176 + 10 * load) : 176 + 10 * load, dec: 0 },
+    { id: 'volts', lab: 'VOLTS', unit: 'V', val: 14.1 - 0.2 * load, dec: 1 },
+  ];
+  cells.forEach(({ id, lab, unit, val, dec }, i) => {
     const x = 36 + i * 161;
     g.fillStyle = '#12141a'; rr(g, x, 398, 150, 92, 8); g.fill();
     g.strokeStyle = '#3a3e48'; g.lineWidth = 2; rr(g, x, 398, 150, 92, 8); g.stroke();
-    g.fillStyle = '#c8ccd2'; g.font = `700 17px ${FONT}`; g.textAlign = 'left'; g.fillText(lab, x + 11, 420);
+    g.fillStyle = '#c8ccd2'; g.font = `700 17px ${FONT}`; g.textAlign = 'left'; g.fillText(tr(lab), x + 11, 420);
     g.font = `600 15px ${FONT}`; g.fillText(unit, x + 11, 480);
-    g.fillStyle = lab === 'FUEL' ? '#7dff8a' : '#ffffff'; g.font = `800 44px ${FONT}`; g.textAlign = 'right';
-    g.fillText(lab === 'VOLTS' ? val.toFixed(1) : String(Math.round(val)), x + 140, 482);
+    g.fillStyle = id === 'fuel' ? '#7dff8a' : '#ffffff'; g.font = `800 44px ${FONT}`; g.textAlign = 'right';
+    g.fillText(dec ? val.toFixed(1) : String(Math.round(val)), x + 140, 482);
   });
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
@@ -357,6 +367,7 @@ function drawDash(g, W, H, s, boost) {
 // ------------------------------------------------------------------ DuneNav chart plotter (screen_lowrance.png layout)
 function drawLowrance(g, W, H, s, radar, trail, odo) {
   const k = W / 1024;
+  const zh = isZh();
   g.setTransform(k, 0, 0, k, 0, 0);
   g.fillStyle = '#1b1d22'; g.fillRect(0, 0, 1024, 640);
   // map pane: north-up chart around the car
@@ -387,27 +398,30 @@ function drawLowrance(g, W, H, s, radar, trail, odo) {
   g.fillStyle = '#111'; g.beginPath(); g.moveTo(0, -30); g.lineTo(17, 18); g.lineTo(0, 8); g.lineTo(-17, 18); g.closePath(); g.fill();
   g.restore();
   g.fillStyle = '#e8261b'; g.beginPath(); g.moveTo(600, 58); g.lineTo(612, 92); g.lineTo(588, 92); g.closePath(); g.fill();
-  g.fillStyle = '#111'; g.font = `700 20px ${FONT}`; g.textAlign = 'center'; g.fillText('N', 600, 112);
-  g.fillStyle = '#111'; g.fillRect(16, 556, 120, 6); g.textAlign = 'left'; g.font = `700 18px ${FONT}`; g.fillText('0.1 mi', 16, 548);
+  g.fillStyle = '#111'; g.font = `700 20px ${FONT}`; g.textAlign = 'center'; g.fillText(T('nav.north'), 600, 112);
+  g.fillStyle = '#111'; g.fillRect(16, 556, 120, 6); g.textAlign = 'left'; g.font = `700 18px ${FONT}`; g.fillText(T('nav.scale'), 16, 548);
   g.restore();
   // top / bottom bars
   g.fillStyle = '#111317'; g.fillRect(0, 0, 1024, 40); g.fillRect(0, 596, 1024, 44);
   g.fillStyle = '#ffffff'; g.font = `800 24px ${FONT}`; g.textAlign = 'left'; g.fillText('DUNENAV', 14, 29);
-  g.font = `500 22px ${FONT}`; g.textAlign = 'center'; g.fillStyle = '#d8dce4'; g.fillText('Chart  |  GLAMIS DUNES', 512, 28);
+  g.font = `500 22px ${FONT}`; g.textAlign = 'center'; g.fillStyle = '#d8dce4'; g.fillText(T('nav.title'), 512, 28);
   const tod = s.tod ?? 15, hh = Math.floor(tod), mm = Math.floor((tod - hh) * 60);
   g.font = `700 24px ${FONT}`; g.textAlign = 'right'; g.fillStyle = '#ffffff'; g.fillText(`${hh}:${String(mm).padStart(2, '0')}`, 1010, 29);
   g.font = `600 20px ${FONT}`; g.textAlign = 'center'; g.fillStyle = '#e8ecf2';
-  ['HOME', 'CHART', 'NAV', 'WAYPTS', 'TRACKS', 'MENU'].forEach((t, i) => g.fillText(t, 85 + i * 171, 625));
-  // data tiles
+  ['HOME', 'CHART', 'NAV', 'WAYPTS', 'TRACKS', 'MENU'].forEach((tab, i) => g.fillText(tr(tab), 85 + i * 171, 625));
+  // data tiles (Chinese UI shows km/h, km, m)
   const deg = Math.round(((hd * 180 / Math.PI) % 360 + 360) % 360);
-  const tiles = [['SPEED', (Math.abs(s.speed || 0) * 2.23694).toFixed(1), 'mph'], ['HEADING', `${deg}°`, 'M'],
-    ['ODOMETER', (odo / 1609.34).toFixed(1), 'mi'], ['ELEVATION', String(Math.round((s.pos?.y ?? 0) * 3.281)), 'ft']];
+  const spd = Math.abs(s.speed || 0) * (zh ? 3.6 : 2.23694);
+  const dist = odo / (zh ? 1000 : 1609.34);
+  const elev = (s.pos?.y ?? 0) * (zh ? 1 : 3.281);
+  const tiles = [[tr('SPEED'), zh ? spd.toFixed(0) : spd.toFixed(1), T('nav.unit.mph')], [tr('HEADING'), `${deg}°`, T('nav.unit.mag')],
+    [tr('ODOMETER'), dist.toFixed(1), T('nav.unit.mi')], [tr('ELEVATION'), String(Math.round(elev)), T('nav.unit.ft')]];
   tiles.forEach(([lab, val, unit], i) => {
     const y = 54 + i * 120;
     g.fillStyle = '#172033'; rr(g, 650, y, 364, 112, 6); g.fill();
     g.fillStyle = '#9fb8e8'; g.font = `700 20px ${FONT}`; g.textAlign = 'left'; g.fillText(lab, 662, y + 26);
     g.fillStyle = '#ffffff'; g.font = `800 64px ${FONT}`; g.textAlign = 'right'; g.fillText(val, 952, y + 98);
-    g.fillStyle = '#9fb8e8'; g.font = `700 20px ${FONT}`; g.fillText(unit, 1002, y + 98);
+    g.fillStyle = '#9fb8e8'; g.font = `700 20px ${FONT}`; g.textAlign = 'right'; g.fillText(unit, 1016, y + 98);
   });
   g.fillStyle = '#e8ecf2'; g.font = `600 18px ${FONT}`; g.textAlign = 'left';
   const lat = 32.97 + (s.pos ? -s.pos.z / 111000 : 0), lon = -115.08 + (s.pos ? s.pos.x / 93000 : 0);

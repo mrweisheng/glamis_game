@@ -92,8 +92,8 @@ try {
     trackTotal += n;
   }
   expireTracks(false);
-  if (trackTotal) console.log(`Loaded ${trackTotal} tire track pieces from the last 48 hours.`);
-} catch (e) { console.log('Could not load saved tracks:', e.message); }
+  if (trackTotal) console.log(`已载入最近 48 小时保存的 ${trackTotal} 段车辙。`);
+} catch (e) { console.log('无法载入已保存的车辙：', e.message); }
 setInterval(saveTracks, 20000);
 setInterval(() => expireTracks(false), 10 * 60000);
 process.on('SIGINT', () => { saveTracks(); setTimeout(() => process.exit(0), 300); });
@@ -110,7 +110,7 @@ const COLORS = [0xb00d12, 0x1450c8, 0xe08a00, 0x18a040, 0x8a20c0, 0xd0d0d0, 0x10
 
 wss.on('connection', (ws) => {
   const id = nextId++;
-  const p = { ws, name: 'Driver ' + id, tint: COLORS[(id - 1) % COLORS.length], car: '', last: null };
+  const p = { ws, name: '车手 ' + id, tint: COLORS[(id - 1) % COLORS.length], car: '', last: null };
   players.set(id, p);
   ws.on('message', (data, isBinary) => {
     if (isBinary) {
@@ -131,7 +131,7 @@ wss.on('connection', (ws) => {
       const others = [...players].filter(([k]) => k !== id).map(([k, o]) => ({ id: k, name: o.name, tint: o.tint, car: o.car, s: o.last }));
       send(ws, { t: 'welcome', id, tint: p.tint, players: others, world });
       broadcast({ t: 'join', id, name: p.name, tint: p.tint, car: p.car }, id);
-      console.log(`+ ${p.name} joined (${players.size} online)`);
+      console.log(`+ ${p.name} 加入了游戏（当前在线 ${players.size} 人）`);
     } else if (msg.t === 'state') {
       p.last = msg.s;
       broadcast({ t: 'state', id, s: msg.s }, id);
@@ -139,7 +139,7 @@ wss.on('connection', (ws) => {
       if (!WORLD_KEYS.has(msg.key) || !okValue(msg.value)) return;
       world[msg.key] = msg.value;
       broadcast({ t: 'setting', key: msg.key, value: msg.value, name: p.name }, id);
-      console.log(`  ${p.name} set ${msg.key} = ${msg.value}`);
+      console.log(`  ${p.name} 修改了设置 ${msg.key} = ${msg.value}`);
     } else if (msg.t === 'car') {
       p.car = String(msg.car || '').slice(0, 40);
       broadcast({ t: 'car', id, car: p.car }, id);
@@ -161,17 +161,17 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     players.delete(id);
     broadcast({ t: 'leave', id }, id);
-    console.log(`- ${p.name} left (${players.size} online)`);
+    console.log(`- ${p.name} 离开了游戏（当前在线 ${players.size} 人）`);
   });
 });
 function send(ws, m) { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }
 function broadcast(m, except) { const s = JSON.stringify(m); for (const [k, o] of players) if (k !== except && o.ws.readyState === 1) o.ws.send(s); }
 
 server.listen(PORT, () => {
-  console.log(`\nGlamis game server running.`);
-  console.log(`  Play on this PC:   http://localhost:${PORT}`);
+  console.log(`\nGlamis 沙丘越野 服务器已启动。`);
+  console.log(`  本机游戏地址：      http://localhost:${PORT}`);
   for (const ifs of Object.values(os.networkInterfaces())) for (const i of ifs || []) {
-    if (i.family === 'IPv4' && !i.internal) console.log(`  Friends on your network: http://${i.address}:${PORT}`);
+    if (i.family === 'IPv4' && !i.internal) console.log(`  局域网好友地址：    http://${i.address}:${PORT}`);
   }
   console.log('');
 });

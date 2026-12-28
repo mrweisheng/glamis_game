@@ -4,6 +4,14 @@
 // Runs at 1000 Hz. Body axes: +X left, +Y up, +Z forward (right-handed). Units SI.
 import * as THREE from 'three';
 import { tracksFor } from './sand-tracks.js';
+import {
+  BASE_DRIVE_PARAMS,
+  isFourWheelDrive,
+  normalizeDriveModeParams,
+  shapeDriveModeThrottle,
+  allocateFourWheelDriveTorque,
+  stepWheelOmega,
+} from './drivetrain.js';
 
 const G = 9.81;
 // Cars are heavier than the world: their gravity is scaled up (on top of the menu's Gravity) so
@@ -107,7 +115,11 @@ export class SandrailPhysics {
     this.engW = spec.idleRpm * Math.PI / 30;
     this.gear = 1;          // 1..3, -1 reverse, 0 neutral
     this.shiftTimer = 0;
-    this.axleOmega = 0;     // rear spool
+    this.axleOmega = 0;     // 兼容自动换挡的后桥/综合等效角速度
+    this.frontAxleOmega = 0;
+    this.rearAxleOmega = 0;
+    this.fourWheelDrive = isFourWheelDrive(spec);
+    this.driveParams = { ...BASE_DRIVE_PARAMS };
     this.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, shiftUp: false, shiftDown: false };
     this.autoTrans = true;
     this.wheelieControl = true;
@@ -117,6 +129,8 @@ export class SandrailPhysics {
     this.gravity = G;       // m/s^2, adjustable in the menu
     this.grip = 1;          // sand grip multiplier, adjustable in the menu
     this.softness = 1;      // how soft the sand is (sinkage), adjustable in the menu
+    // 局部地表倍率（surface-map.js 的 params）：沙地为基准 1，只影响抓地 / 沉陷 / 滚动阻力 / 冲击反馈。
+    this.surface = { gripLong: 1, gripLat: 1, sinkage: 1, rollingResistance: 1, roughness: 0.25, impact: 0.2, dust: 1 };
     this.tracks = tracksFor(terrain); // ruts every car leaves behind (shared)
     this.leaveTracks = true;
     this.dt = 1 / 1000;
@@ -136,8 +150,36 @@ export class SandrailPhysics {
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quat);
     this.pos.set(x, h, z).addScaledVector(up, this.cg.y + 0.05);
     this.vel.set(0, 0, 0); this.angVelB.set(0, 0, 0);
-    this.axleOmega = 0; this.gear = 1; this.engW = this.spec.idleRpm * Math.PI / 30;
-    for (const w of this.wheels) { w.omega = 0; w.comp = w.sag; w.digSink = 0; w.sink = 0; w.staticSink = 0; }
+    this.axleOmega = 0; this.frontAxleOmega = 0; this.rearAxleOmega = 0;
+    this.gear = 1; this.shiftTimer = 0; this.holdT = 0; this._revHold = undefined;
+    this.engW = this.spec.idleRpm * Math.PI / 30;
+    for (const w of this.wheels) {
+      w.omega = 0; w.angle = 0; w.comp = w.sag; w.compVel = 0; w.steer = 0;
+      w.digSink = 0; w.sink = 0; w.staticSink = 0;
+    }
+  }
+
+  // 每帧接收四驱模式参数；沙地车不走这里，保持原后驱公式与状态。
+  applyDriveMode(params) {
+    const wasFourWheelDrive = this.fourWheelDrive;
+    this.driveParams = normalizeDriveModeParams(params);
+    this.fourWheelDrive = wasFourWheelDrive || isFourWheelDrive(this.spec);
+    return this.driveParams;
+  }
+
+  // 每帧接收局部地表倍率（surface-map.js 的 current.params）；沙地倍率全为 1，等于原手感。
+  applySurface(params) {
+    const num = (value, fallback) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+    const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
+    const s = this.surface;
+    s.gripLong = clamp(num(params?.gripLong, 1), 0.3, 2);
+    s.gripLat = clamp(num(params?.gripLat, 1), 0.3, 2);
+    s.sinkage = clamp(num(params?.sinkage, 1), 0, 2);
+    s.rollingResistance = clamp(num(params?.rollingResistance, 1), 0, 2);
+    s.roughness = clamp(num(params?.roughness, 0.25), 0, 2);
+    s.impact = clamp(num(params?.impact, 0.2), 0, 2);
+    s.dust = clamp(num(params?.dust, 1), 0, 2);
+    return s;
   }
 
   bodyToWorld(v, out) { return out.copy(v).applyQuaternion(this.quat).add(this.pos); }
@@ -274,11 +316,17 @@ export class SandrailPhysics {
         if (this._fzF < want) throttle *= Math.max(0.05, this._fzF / want);
       }
     }
+    // 四驱模式只影响独立 4WD 分支，沙地车仍保持原来的油门响应。
+    if (this.fourWheelDrive) throttle = shapeDriveModeThrottle(throttle, this.driveParams.throttleResponse);
     this.throttleEff = throttle;
 
     // ---- torque converter ----
-    const ratio = this.gear === -1 ? -s.reverse * s.finalDrive : this.gear === 0 ? 0 : s.gears[this.gear - 1] * s.finalDrive;
-    const turbW = this.axleOmega * ratio;
+    const finalDrive = s.finalDrive * (this.fourWheelDrive ? this.driveParams.finalDriveMultiplier : 1);
+    const ratio = this.gear === -1 ? -s.reverse * finalDrive : this.gear === 0 ? 0 : s.gears[this.gear - 1] * finalDrive;
+    const turbineOmega = this.fourWheelDrive
+      ? (this.frontAxleOmega + this.rearAxleOmega) * 0.5
+      : this.axleOmega;
+    const turbW = turbineOmega * ratio;
     let Timp = 0, Tturb = 0;
     if (ratio !== 0) {
       const ew = Math.max(this.engW, 1);
@@ -302,6 +350,9 @@ export class SandrailPhysics {
     const Taxle = Tturb * ratio * 0.92;
 
     // ---- wheels ----
+    const driveAllocation = this.fourWheelDrive
+      ? allocateFourWheelDriveTorque(Taxle, this.driveParams)
+      : null;
     let rearFx = 0;
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
@@ -356,7 +407,11 @@ export class SandrailPhysics {
         w.staticSink *= Math.max(0, 1 - dt * 4); w.digSink *= Math.max(0, 1 - dt * 2);
         w.sink = w.staticSink + w.digSink;
         const brakeT = (w.front ? s.brakeFront : s.brakeRear) * brake + (inp.handbrake && !w.front ? 4000 : 0);
-        if (w.front) {
+        if (this.fourWheelDrive) {
+          const driveT = w.front ? driveAllocation.frontWheel : driveAllocation.rearWheel;
+          const engineT = throttle < 0.05 ? Math.abs(Taxle) * 0.018 * this.driveParams.engineBraking : 0;
+          w.omega = stepWheelOmega(w.omega, driveT, 0, brakeT + engineT + 5, w.inertia, dt);
+        } else if (w.front) {
           w.omega -= Math.sign(w.omega) * Math.min(Math.abs(w.omega), (brakeT + 5) / w.inertia * dt);
         }
         w.contact.copy(hub).addScaledVector(down, w.r);
@@ -371,7 +426,8 @@ export class SandrailPhysics {
       const mate = this.wheels[i ^ 1];
       Fs += (w.front ? this.arb[0] : this.arb[1]) * (w.comp - mate.comp);
       // hydraulic bump stop: extra bump damping over the last half of the travel soaks up landings
-      if (x > 0.5 && w.compVel > 0) Fs += 6 * w.cBump * w.compVel * (x - 0.5) / 0.5;
+      // (裸岩 / 砾石等硬地会放大这段冲击；沙地 impact = 0.2 时倍率恰为 1，手感不变)
+      if (x > 0.5 && w.compVel > 0) Fs += 6 * w.cBump * w.compVel * (x - 0.5) / 0.5 * Math.max(0.5, 1 + 1.5 * (this.surface.impact - 0.2));
       if (comp > w.travel) Fs += 600000 * Math.min(comp - w.travel, 0.08) + 8000 * Math.max(w.compVel, 0); // bottomed
       // a tire in sand can't push harder than this before the sand gives way
       Fs = Math.min(Math.max(0, Fs), 100000);
@@ -396,11 +452,11 @@ export class SandrailPhysics {
       // dune faces are loose wind-blown sand: softer than the packed flats
       const hill = smooth(0.12, 0.5, slopeTan);
       w.hill = hill;
-      const sinkTarget = (w.front ? 0.06 : 0.05) * this.softness * slow * (1 + 0.55 * hill + 0.6 * repose) * Math.min(Math.pow(Math.max(Fz, 0) / ((w.front ? 1600 : 4200) * WEIGHT), 0.6), 1.8);
+      const sinkTarget = (w.front ? 0.06 : 0.05) * this.softness * this.surface.sinkage * slow * (1 + 0.55 * hill + 0.6 * repose) * Math.min(Math.pow(Math.max(Fz, 0) / ((w.front ? 1600 : 4200) * WEIGHT), 0.6), 1.8);
       w.staticSink += (sinkTarget - w.staticSink) * Math.min(1, dt * 6);
       const staticSink = w.staticSink;
       const spinSlip = Math.abs(w.omega * w.r - vLong);
-      if (!w.front && spinSlip > 2.5) w.digSink = Math.min(0.20 + 0.08 * hill, w.digSink + 0.012 * (1 + 0.5 * hill) * (spinSlip - 2.5) * dt * Math.min(Fz / 4000, 1.5));
+      if (!w.front && spinSlip > 2.5) w.digSink = Math.min(0.20 + 0.08 * hill, w.digSink + 0.012 * this.surface.sinkage * (1 + 0.5 * hill) * (spinSlip - 2.5) * dt * Math.min(Fz / 4000, 1.5));
       w.digSink = Math.max(0, w.digSink - (0.05 + 0.35 * Math.min(Math.abs(vLong) / 6, 1)) * dt);
       w.sink = staticSink + w.digSink;
 
@@ -443,6 +499,8 @@ export class SandrailPhysics {
       const fz0 = (w.front ? 1700 : 4000) * WEIGHT;
       muY /= 1 + 0.45 * Math.max(0, Fz / fz0 - 1);
       muY *= this.grip; muX *= Math.min(1.25, 0.6 + 0.4 * this.grip);
+      // 局部地表：压实路 / 砾石 / 裸岩 / 硬底只改抓地倍率，沙地保持 1。
+      muX *= this.surface.gripLong; muY *= this.surface.gripLat;
       muX *= 1 - 0.3 * repose; muY *= 1 - 0.35 * repose;
       const sx = kappa / kPeak, sy = tanA / aPeak;
       const sl = Math.hypot(sx, sy);
@@ -466,10 +524,16 @@ export class SandrailPhysics {
       this.addForceAt(Ft, contact);
 
       // rolling resistance / bulldozing in soft sand
-      const crr = (w.front ? 0.055 : 0.045) + 0.6 * freshSink;
+      const crr = ((w.front ? 0.055 : 0.045) + 0.6 * freshSink) * this.surface.rollingResistance;
       const Trr = crr * Fz * w.r;
 
-      if (w.front) {
+      if (this.fourWheelDrive) {
+        const driveT = w.front ? driveAllocation.frontWheel : driveAllocation.rearWheel;
+        const brakeT = (w.front ? s.brakeFront : s.brakeRear) * brake
+          + (inp.handbrake && !w.front ? 6000 : 0);
+        const engineT = throttle < 0.05 ? Math.abs(Taxle) * 0.018 * this.driveParams.engineBraking : 0;
+        w.omega = stepWheelOmega(w.omega, driveT, Fx * w.r, brakeT + Trr + engineT + 2, w.inertia, dt);
+      } else if (w.front) {
         const brakeT = s.brakeFront * brake;
         let dw = (-Fx * w.r) / w.inertia * dt;
         w.omega += dw;
@@ -482,8 +546,13 @@ export class SandrailPhysics {
       w.surfSpeed = w.omega * w.r - vLong;
     }
 
-    // rear spool (both rear wheels share omega)
-    {
+    if (this.fourWheelDrive) {
+      // 四驱皮卡：前后桥 50/50、左右轮不锁止；轮速已在上方逐轮独立积分。
+      this.frontAxleOmega = (this.wheels[0].omega + this.wheels[1].omega) * 0.5;
+      this.rearAxleOmega = (this.wheels[2].omega + this.wheels[3].omega) * 0.5;
+      this.axleOmega = (this.frontAxleOmega + this.rearAxleOmega) * 0.5;
+    } else {
+      // rear spool (both rear wheels share omega) —— 沙地车原分支保持不变。
       const RL = this.wheels[2], RR = this.wheels[3];
       const Iax = RL.inertia + RR.inertia + 1.5;
       const r = RL.r;
@@ -550,7 +619,7 @@ export class SandrailPhysics {
     this.quat.normalize();
   }
 
-  // Snapshot for rendering / networking
+  // 渲染/网络快照
   getState() {
     return {
       p: [this.pos.x, this.pos.y, this.pos.z],
@@ -558,6 +627,84 @@ export class SandrailPhysics {
       v: [this.vel.x, this.vel.y, this.vel.z],
       w: this.wheels.map(w => [w.comp, w.angle % (Math.PI * 2), w.steer, w.sink, w.onGround ? 1 : 0, w.surfSpeed, w.slipRatio, w.vLong]),
       rpm: this.rpm, gear: this.gear, thr: this.throttleEff || 0,
+      frontAxleOmega: this.frontAxleOmega, rearAxleOmega: this.rearAxleOmega,
     };
   }
+
+  // 存档用完整状态；只接受有限数值，损坏或旧版字段缺失时回落到安全值。
+  serializeState() {
+    const vec = (v) => [v.x, v.y, v.z].map((n) => Number.isFinite(n) ? n : 0);
+    return {
+      version: 1,
+      p: vec(this.pos),
+      q: [this.quat.x, this.quat.y, this.quat.z, this.quat.w].map((n) => Number.isFinite(n) ? n : 0),
+      v: vec(this.vel),
+      angVelB: vec(this.angVelB),
+      rpm: Number.isFinite(this.rpm) ? this.rpm : this.spec.idleRpm,
+      engW: Number.isFinite(this.engW) ? this.engW : this.spec.idleRpm * Math.PI / 30,
+      gear: Number.isInteger(this.gear) ? this.gear : 1,
+      shiftTimer: Number.isFinite(this.shiftTimer) ? this.shiftTimer : 0,
+      axleOmega: Number.isFinite(this.axleOmega) ? this.axleOmega : 0,
+      frontAxleOmega: Number.isFinite(this.frontAxleOmega) ? this.frontAxleOmega : 0,
+      rearAxleOmega: Number.isFinite(this.rearAxleOmega) ? this.rearAxleOmega : 0,
+      wheels: this.wheels.map((w) => ({
+        comp: Number.isFinite(w.comp) ? w.comp : w.sag,
+        compVel: Number.isFinite(w.compVel) ? w.compVel : 0,
+        omega: Number.isFinite(w.omega) ? w.omega : 0,
+        angle: Number.isFinite(w.angle) ? w.angle : 0,
+        steer: Number.isFinite(w.steer) ? w.steer : 0,
+        sink: Number.isFinite(w.sink) ? w.sink : 0,
+        digSink: Number.isFinite(w.digSink) ? w.digSink : 0,
+        staticSink: Number.isFinite(w.staticSink) ? w.staticSink : 0,
+        onGround: !!w.onGround,
+      })),
+    };
+  }
+
+  restoreState(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return false;
+    const numberVec = (value, len = 3) => {
+      if (!Array.isArray(value) || value.length < len) return null;
+      const out = value.slice(0, len).map((n) => Number(n));
+      return out.every(Number.isFinite) ? out : null;
+    };
+    const p = numberVec(snapshot.p);
+    const q = numberVec(snapshot.q, 4);
+    if (!p || !q) return false;
+    this.pos.set(p[0], p[1], p[2]);
+    this.quat.set(q[0], q[1], q[2], q[3]);
+    if (this.quat.lengthSq() < 1e-8) this.quat.set(0, 0, 0, 1);
+    this.quat.normalize();
+    const v = numberVec(snapshot.v);
+    if (v) this.vel.set(v[0], v[1], v[2]);
+    const wb = numberVec(snapshot.angVelB);
+    if (wb) this.angVelB.set(wb[0], wb[1], wb[2]);
+    const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
+    this.rpm = finite(snapshot.rpm, this.spec.idleRpm);
+    this.engW = finite(snapshot.engW, this.spec.idleRpm * Math.PI / 30);
+    this.gear = Number.isInteger(snapshot.gear) && snapshot.gear >= -1 && snapshot.gear <= 3 ? snapshot.gear : 1;
+    this.shiftTimer = finite(snapshot.shiftTimer, 0);
+    this.axleOmega = finite(snapshot.axleOmega, 0);
+    this.frontAxleOmega = finite(snapshot.frontAxleOmega, 0);
+    this.rearAxleOmega = finite(snapshot.rearAxleOmega, 0);
+    if (Array.isArray(snapshot.wheels)) {
+      for (let i = 0; i < this.wheels.length; i++) {
+        const src = snapshot.wheels[i];
+        if (!src || typeof src !== 'object') continue;
+        const wheel = this.wheels[i];
+        wheel.comp = finite(src.comp, wheel.sag);
+        wheel.compVel = finite(src.compVel, 0);
+        wheel.omega = finite(src.omega, 0);
+        wheel.angle = finite(src.angle, 0);
+        wheel.steer = finite(src.steer, 0);
+        wheel.sink = finite(src.sink, 0);
+        wheel.digSink = finite(src.digSink, 0);
+        wheel.staticSink = finite(src.staticSink, 0);
+        wheel.onGround = !!src.onGround;
+      }
+    }
+    this.acc = 0;
+    return true;
+  }
 }
+
