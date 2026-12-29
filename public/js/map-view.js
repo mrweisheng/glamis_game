@@ -326,6 +326,8 @@ export class MapView {
       if (!this.focusables[idx].disabled) break;
     }
     this.focusIndex = idx;
+    // 主动移动焦点后清掉旧的恢复键，否则 _applyFocus 会把焦点拉回上次对象。
+    this._focusKey = null;
     this._applyFocus();
     this._sound('move');
   }

@@ -173,6 +173,14 @@ async function main() {
     allButtons: window.__game.mapView.focusables.every((b) => b.tagName === 'BUTTON' && !!b.dataset.focusKey),
   })`));
   if (mapFocus.tag !== 'BUTTON' || mapFocus.key !== 'mission:M01' || !mapFocus.allButtons) fail('地图初始焦点未落在当前追踪任务的真实按钮: ' + JSON.stringify(mapFocus));
+  ab(['press', 'ArrowDown']);
+  await sleep(100);
+  const mapDown = evalJs(`document.activeElement?.dataset?.focusKey || ''`);
+  if (mapDown !== 'mission:M02') fail('地图下移应真正移动焦点到下一任务: ' + mapDown);
+  ab(['press', 'ArrowUp']);
+  await sleep(100);
+  const mapUp = evalJs(`document.activeElement?.dataset?.focusKey || ''`);
+  if (mapUp !== 'mission:M01') fail('地图上移应回到原任务: ' + mapUp);
   ab(['press', 'ArrowRight']);
   await sleep(120);
   const mapRight = JSON.parse(evalJs(`JSON.stringify({ tag: document.activeElement?.tagName || '', key: document.activeElement?.dataset?.focusKey || '' })`));
