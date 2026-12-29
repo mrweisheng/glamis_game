@@ -952,7 +952,7 @@ async function main() {
     // HUD
     hudCtrl.updateFrameHud(dt, car, bots);
     worldProps.update(dt);
-    landmarks.update(dt);
+    landmarks.update(dt, light.night);
     if (model.live) {
       _f.set(0, 0, 1).applyQuaternion(car.quat);
       model.live.update({ dt, speed: car.forwardSpeed, gear: car.gear, rpm: car.rpm, throttle: car.throttleEff || 0, pos: car.pos, fwd: _f, tod: settings.night ? 22 : timeOfDay, day: dayLight(), cockpit: radarVis.cockpit });

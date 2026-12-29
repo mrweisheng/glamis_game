@@ -767,13 +767,24 @@ SandSurface sandSurface(vec3 wp){
     vec3 zf = vnoiseD(p * 0.35 + 2.0);
     vec3 zf2 = vnoiseD(p * 2.6 - 5.0);
     vec3 roadCol = vec3(0.40, 0.34, 0.26) * (0.88 + 0.20 * zf.x);
+    // 旧路基：压实土色上带一点车辙/砂砾磨损条带
+    float roadWear = vnoiseD(p * 0.45 + 7.0).x;
+    roadCol *= 0.88 + 0.20 * smoothstep(0.25, 0.75, roadWear);
     vec3 gravCol = mix(vec3(0.34, 0.30, 0.25), vec3(0.46, 0.40, 0.32), zf2.x);
-    // 砾石近处带更明显的深浅碎石颗粒
-    gravCol *= mix(0.86, 1.12, smoothstep(0.55, 0.95, zf2.x));
+    // 砾石：更明显的深浅碎石颗粒
+    float pebble = smoothstep(0.64, 0.9, vnoiseD(p * 6.5 + 2.0).x);
+    gravCol *= mix(0.78, 1.24, pebble);
     vec3 hardCol = vec3(0.46, 0.39, 0.29) * (0.88 + 0.16 * zf.x);
+    // 干涸硬底：细碎龟裂纹
+    float hc1 = abs(vnoiseD(p * 0.42 + 1.0).x - 0.5);
+    float hc2 = abs(vnoiseD(p * 0.88 - 3.0).x - 0.5);
+    float hcrack = (1.0 - smoothstep(0.0, 0.026, hc1)) * 0.65 + (1.0 - smoothstep(0.0, 0.02, hc2)) * 0.35;
+    hardCol *= 1.0 - 0.34 * hcrack;
     float strata = 0.5 + 0.5 * sin(wp.y * 0.85 + zf.x * 5.0 + p.x * 0.004);
     vec3 rockCol = mix(vec3(0.26, 0.22, 0.17), vec3(0.40, 0.32, 0.23), strata);
-    rockCol *= 0.82 + 0.28 * zf2.x;
+    // 裸岩：岩层裂隙
+    float rcrack = 1.0 - smoothstep(0.0, 0.03, abs(vnoiseD(p * 0.29 + 5.0).x - 0.5));
+    rockCol *= (0.82 + 0.28 * zf2.x) * (1.0 - 0.28 * rcrack);
     float zsum = zRoad + zGravel + zHard + zRock;
     vec3 zCol = (roadCol*zRoad + gravCol*zGravel + hardCol*zHard + rockCol*zRock) / max(zsum, 1e-4);
     col = mix(col, zCol, clamp(zAny, 0.0, 1.0) * 0.86);

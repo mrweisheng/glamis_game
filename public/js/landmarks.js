@@ -7,8 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLACES, placeXZ } from './places.js';
 import { MISSION_DATA } from './mission-data.js';
-import { SURFACE_ZONES } from './world-zones.js';
-import { createWorldSurfaceMap } from './world-zones.js';
+import { SURFACE_ZONES, createWorldSurfaceMap } from './world-zones.js';
 
 const FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
 const UP = new THREE.Vector3(0, 1, 0);
@@ -102,6 +101,53 @@ function makeSign({ title, subtitle = '', width = 4.0, height = 2.0, postH = 2.1
   return g;
 }
 
+function makeStripeTexture(a, b) {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = a; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = b;
+  for (let i = 0; i < 4; i++) g.fillRect(i * 32 + 14, 0, 16, 64);
+  g.fillStyle = 'rgba(0,0,0,0.10)';
+  for (let y = 0; y < 64; y += 8) g.fillRect(0, y, 128, 1);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function makeNetTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 32;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, 128, 32);
+  g.strokeStyle = 'rgba(235,232,220,0.85)'; g.lineWidth = 1;
+  for (let x = 0; x <= 128; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 32); g.stroke(); }
+  for (let y = 0; y <= 32; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); }
+  g.strokeStyle = 'rgba(240,235,220,0.95)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, 1); g.lineTo(128, 1); g.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+let _glowTex = null;
+function makeGlowTexture() {
+  if (_glowTex) return _glowTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.3, 'rgba(255,255,255,0.5)');
+  grad.addColorStop(0.65, 'rgba(255,255,255,0.12)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  _glowTex = new THREE.CanvasTexture(cv);
+  _glowTex.colorSpace = THREE.SRGBColorSpace;
+  return _glowTex;
+}
+
 function makeMaterials() {
   return {
     wood: new THREE.MeshStandardMaterial({ color: 0x5d4934, roughness: 0.92, metalness: 0.02 }),
@@ -113,6 +159,19 @@ function makeMaterials() {
     concrete: new THREE.MeshStandardMaterial({ color: 0x8a8273, roughness: 0.95 }),
     rope: new THREE.MeshStandardMaterial({ color: 0x8a7a5a, roughness: 1 }),
     swingSeat: new THREE.MeshStandardMaterial({ color: 0x703028, roughness: 0.85 }),
+    canopyOrange: new THREE.MeshStandardMaterial({ map: makeStripeTexture('#b9481c', '#efe4cc'), roughness: 0.88, side: THREE.DoubleSide }),
+    canopyBlue: new THREE.MeshStandardMaterial({ map: makeStripeTexture('#2f5c8a', '#e9e2d0'), roughness: 0.88, side: THREE.DoubleSide }),
+    canopyTan: new THREE.MeshStandardMaterial({ map: makeStripeTexture('#9c7a4b', '#e7dbc2'), roughness: 0.9, side: THREE.DoubleSide }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.96 }),
+    cone: new THREE.MeshStandardMaterial({ color: 0xd85a1a, roughness: 0.72 }),
+    coneBand: new THREE.MeshStandardMaterial({ color: 0xefe8d8, roughness: 0.8 }),
+    coolerBlue: new THREE.MeshStandardMaterial({ color: 0x2b6aa3, roughness: 0.55, metalness: 0.1 }),
+    coolerWhite: new THREE.MeshStandardMaterial({ color: 0xd8d4c7, roughness: 0.65 }),
+    barrelBlue: new THREE.MeshStandardMaterial({ color: 0x2c5b86, roughness: 0.48, metalness: 0.35 }),
+    barrelRed: new THREE.MeshStandardMaterial({ color: 0x8f3424, roughness: 0.55, metalness: 0.3 }),
+    net: new THREE.MeshStandardMaterial({ map: makeNetTexture(), transparent: true, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    bulb: new THREE.MeshBasicMaterial({ color: 0x5c4a36 }),
+    ember: new THREE.MeshBasicMaterial({ color: 0x2a1a12 }),
     flags: {
       orange: new THREE.MeshStandardMaterial({ color: 0xe66a1e, roughness: 0.85, side: THREE.DoubleSide }),
       red: new THREE.MeshStandardMaterial({ color: 0xbe2f24, roughness: 0.85, side: THREE.DoubleSide }),
@@ -131,6 +190,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   const mats = makeMaterials();
   const flags = [];
   const groups = [];
+  const nightGlows = [];
   const tmpN = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpS = new THREE.Vector3();
   const place = (x, z) => ({ x, z, y: terrainData.height(x, z) });
   const slopeAt = (x, z) => {
@@ -196,6 +256,136 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     groups.push(g);
     return g;
   };
+
+  const addBox = (g, w, h, d, mat, x, y, z, ry = 0, rx = 0, rz = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  };
+  const addCyl = (g, rt, rb, h, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = 8) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  };
+  function addLight(g, x, y, z, scale = 4, color = 0xffcf8a) {
+    // 用发光 Sprite 代替真实点光源：保持全局灯光数量不变，避免所有标准材质重编译与性能下降。
+    const mat = new THREE.SpriteMaterial({ map: makeGlowTexture(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z); sprite.scale.set(scale, scale, 1); sprite.visible = false;
+    g.add(sprite); nightGlows.push(sprite);
+    return sprite;
+  }
+  function addStringLights(g, ax, ay, az, bx, by, bz, count = 12) {
+    // 营地串灯：一条下垂绳 + 合并的灯泡网格（夜间统一点亮）
+    const pts = [];
+    const segs = 12;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs, sag = Math.sin(t * Math.PI) * 0.55;
+      pts.push(new THREE.Vector3(ax + (bx - ax) * t, ay + (by - ay) * t - sag, az + (bz - az) * t));
+    }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    g.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x2a231c })));
+    const geos = [];
+    for (let i = 1; i <= count; i++) {
+      const t = i / (count + 1), sag = Math.sin(t * Math.PI) * 0.55;
+      const sg = new THREE.SphereGeometry(0.075, 6, 4);
+      sg.translate(ax + (bx - ax) * t, ay + (by - ay) * t - sag - 0.1, az + (bz - az) * t);
+      geos.push(sg);
+    }
+    const bulbs = new THREE.Mesh(mergeGeometries(geos, false), mats.bulb);
+    bulbs.castShadow = false; g.add(bulbs);
+  }
+  function addCanopy(g, x, z, w, d, h, mat, ry = 0, poles = 4) {
+    const cg = new THREE.Group();
+    cg.position.set(x, 0, z); cg.rotation.y = ry;
+    const px = poles > 4 ? [-w / 2, 0, w / 2] : [-w / 2, w / 2];
+    for (const sx of px) for (const sz of [-d / 2, d / 2]) addCyl(cg, 0.06, 0.08, h, mats.darkWood, sx, h / 2, sz, 0, 0, 0, 6);
+    if (poles > 4) for (const sz of [-d / 2, d / 2]) addBox(cg, w + 0.2, 0.12, 0.12, mats.darkWood, 0, h - 0.05, sz);
+    const roof = addBox(cg, w + 0.6, 0.07, d + 0.5, mat, 0, h + 0.08, 0);
+    roof.castShadow = true;
+    // 帐篷檐边
+    addBox(cg, w + 0.62, 0.22, 0.04, mat, 0, h + 0.01, d / 2 + 0.25);
+    addBox(cg, w + 0.62, 0.22, 0.04, mat, 0, h + 0.01, -d / 2 - 0.25);
+    g.add(cg);
+    return cg;
+  }
+  function addPicnicTable(g, x, z, ry = 0) {
+    const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = ry;
+    addBox(cg, 1.9, 0.08, 0.78, mats.wood, 0, 0.78, 0);
+    for (const sz of [-0.58, 0.58]) addBox(cg, 1.9, 0.06, 0.28, mats.wood, 0, 0.45, sz);
+    for (const sx of [-0.75, 0.75]) {
+      addBox(cg, 0.08, 0.78, 0.72, mats.darkWood, sx, 0.39, 0);
+      addBox(cg, 0.08, 0.08, 1.42, mats.darkWood, sx, 0.4, 0);
+    }
+    g.add(cg);
+  }
+  function addTireStack(g, x, z, n = 3) {
+    const geo = new THREE.TorusGeometry(0.34, 0.13, 6, 14);
+    for (let i = 0; i < n; i++) {
+      const t = new THREE.Mesh(geo, mats.rubber);
+      t.rotation.x = Math.PI / 2; t.rotation.y = i * 0.35;
+      t.position.set(x + (i % 2) * 0.08, 0.13 + i * 0.27, z + (i % 2 ? 0.05 : -0.04));
+      t.castShadow = true; g.add(t);
+    }
+  }
+  function addBarrel(g, x, z, mat = mats.barrelBlue) {
+    addCyl(g, 0.29, 0.29, 0.88, mat, x, 0.44, z, 0, 0, 0, 12);
+    addCyl(g, 0.31, 0.31, 0.05, mats.darkSteel, x, 0.88, z, 0, 0, 0, 12);
+  }
+  function addCrate(g, x, z, s = 0.58, ry = 0) {
+    addBox(g, s, s * 0.8, s, mats.wood, x, s * 0.4, z, ry);
+    addBox(g, s * 0.82, 0.05, s * 0.82, mats.darkWood, x, s * 0.81, z, ry);
+  }
+  function addCooler(g, x, z, ry = 0) {
+    const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = ry;
+    addBox(cg, 0.68, 0.34, 0.4, mats.coolerBlue, 0, 0.17, 0);
+    addBox(cg, 0.70, 0.07, 0.42, mats.coolerWhite, 0, 0.38, 0);
+    g.add(cg);
+  }
+  function addTrashCan(g, x, z) {
+    addCyl(g, 0.26, 0.23, 0.8, mats.darkSteel, x, 0.4, z, 0, 0, 0, 10);
+    addCyl(g, 0.28, 0.28, 0.06, mats.darkSteel, x, 0.82, z, 0, 0, 0, 10);
+  }
+  function addTrafficCone(g, x, z) {
+    addBox(g, 0.36, 0.04, 0.36, mats.cone, x, 0.02, z);
+    addCyl(g, 0.04, 0.16, 0.55, mats.cone, x, 0.3, z, 0, 0, 0, 8);
+    addCyl(g, 0.095, 0.115, 0.08, mats.coneBand, x, 0.3, z, 0, 0, 0, 8);
+  }
+  function addFireRing(g, x, z) {
+    const stone = new THREE.DodecahedronGeometry(0.24, 0);
+    for (let i = 0; i < 7; i++) {
+      const a = i / 7 * Math.PI * 2;
+      const m = new THREE.Mesh(stone, mats.weathered);
+      m.position.set(x + Math.cos(a) * 0.62, 0.12, z + Math.sin(a) * 0.62);
+      m.rotation.set(i * 0.7, i * 1.3, i * 0.5); m.castShadow = true; g.add(m);
+    }
+    for (const a of [0.4, 1.9, 3.0]) {
+      addCyl(g, 0.06, 0.07, 0.85, mats.darkWood, x, 0.2, z, Math.PI / 2 + 0.12, a, 0, 6);
+    }
+    const ember = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.05, 8), mats.ember);
+    ember.position.set(x, 0.07, z); g.add(ember);
+    addLight(g, x, 0.7, z, 2.6, 0xff8a3a);
+  }
+  function addVolleyballNet(g, x, z, ry = 0) {
+    const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = ry;
+    for (const sx of [-3.05, 3.05]) addCyl(cg, 0.045, 0.06, 2.5, mats.steel, sx, 1.25, 0, 0, 0, 0, 8);
+    const net = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 1.0), mats.net);
+    net.position.y = 1.5; cg.add(net);
+    addBox(cg, 6.1, 0.05, 0.05, mats.rope, 0, 2.02, 0);
+    g.add(cg);
+  }
+  function addBench(g, x, z, ry = 0) {
+    const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = ry;
+    addBox(cg, 1.6, 0.08, 0.46, mats.wood, 0, 0.46, 0);
+    addBox(cg, 1.6, 0.42, 0.07, mats.wood, 0, 0.86, -0.22, 0, -0.16, 0);
+    for (const sx of [-0.62, 0.62]) addBox(cg, 0.09, 0.46, 0.42, mats.darkWood, sx, 0.23, 0);
+    g.add(cg);
+  }
+  function addRamada(g, x, z, w, d, h, ry = 0) {
+    const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = ry;
+    for (const sx of [-w / 2, 0, w / 2]) for (const sz of [-d / 2, d / 2]) addCyl(cg, 0.07, 0.09, h, mats.darkWood, sx, h / 2, sz, 0, 0, 0, 6);
+    for (const sz of [-d / 2, d / 2]) addBox(cg, w + 0.5, 0.13, 0.13, mats.darkWood, 0, h, sz);
+    for (let i = -4; i <= 4; i++) addBox(cg, w + 0.7, 0.09, 0.09, mats.wood, 0, h + 0.1, i * (d / 9));
+    g.add(cg);
+  }
 
   function addFlag(g, x, y, z, height = 5.4, color = 'orange', size = 1, yaw = 0) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, height, 6), mats.darkSteel);
@@ -366,8 +556,25 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       big.position.set(0, 10.4, 0); big.userData = { ph: 0.3, base: 0.4, amp: 0.35 }; g.add(big); flags.push(big);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.5, 10), mats.concrete);
       base.position.y = 0.25; g.add(base);
-      addFlagArc(g, 0, 0, 9, 6, ['orange', 'red', 'yellow', 'blue', 'teal', 'white'], 5.4);
+      addFlagArc(g, 0, 0, 9, 7, ['orange', 'red', 'yellow', 'blue', 'teal', 'white', 'orange'], 5.4);
       addBleachers(g);
+      addCanopy(g, 0, 0.7, 8.8, 4.8, 3.5, mats.canopyOrange, 0);
+      addStringLights(g, 0, 9.5, 0, 0, 3.55, 0.7, 10);
+      addStringLights(g, -4.4, 3.55, 0.7, -4.2, 2.6, -3.6, 8);
+      addStringLights(g, 4.4, 3.55, 0.7, 4.8, 3.2, 3.4, 8);
+      addPicnicTable(g, -3.4, 3.4, 0.25);
+      addPicnicTable(g, 3.4, 3.6, -0.3);
+      addCooler(g, -1.8, 4.2, 0.2);
+      addCooler(g, 4.5, 4.3, -0.3);
+      addTireStack(g, -5.3, 2.2, 3);
+      addTireStack(g, 5.6, 1.2, 2);
+      addBarrel(g, -5.2, -1.4, mats.barrelBlue);
+      addBarrel(g, 5.3, -1.6, mats.barrelRed);
+      addTrashCan(g, 5.5, 4.1);
+      addFireRing(g, 4.8, -2.0);
+      addTrafficCone(g, -6.0, 4.3);
+      addTrafficCone(g, 6.0, 4.5);
+      addLight(g, 0, 3.9, 0.7, 7);
       const sign = makeSign({ title: 'OLDSMOBILE HILL', subtitle: '奥兹莫比尔丘 · 冲坡与聚会', width: 4.6, height: 2.1, postH: 2.3, accent: '#ff9a4a' });
       sign.position.set(-4.2, 0, -3.6); sign.rotation.y = 0.25; g.add(sign);
       addGroup(g, spot.x, spot.z, 0.4);
@@ -420,8 +627,35 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addCabin(g);
       const swing = new THREE.Group();
       addSwingSet(swing); swing.position.set(11, 0, -4.5); swing.rotation.y = 0.45; g.add(swing);
+      // 营地天幕、野餐桌与活动区
+      addCanopy(g, -10.5, 1.8, 9.6, 5.4, 3.4, mats.canopyBlue, 0.08, 6);
+      addPicnicTable(g, -11.8, 1.5, 0.08);
+      addPicnicTable(g, -9.0, 2.2, -0.06);
+      addStringLights(g, -3.4, 3.05, -1.8, -5.4, 3.45, 1.8, 9);
+      addStringLights(g, -5.4, 3.45, 1.8, -14.4, 3.45, 1.8, 10);
+      addStringLights(g, -14.4, 3.45, 1.8, -6.0, 4.6, 12.5, 9);
+      addLight(g, -10.5, 3.8, 1.8, 7);
+      addLight(g, -1.7, 2.6, 3.0, 3.2);
+      addVolleyballNet(g, 8.0, 4.2, 0.55);
+      addBench(g, 3.8, -5.2, 0.3);
+      addBench(g, 6.2, -6.0, -0.2);
+      addFireRing(g, 4.5, -7.5);
+      addTireStack(g, 13.8, -2.0, 4);
+      addTireStack(g, -14.6, -2.4, 3);
+      addBarrel(g, -15.2, 4.4, mats.barrelBlue);
+      addBarrel(g, 2.9, 5.6, mats.barrelRed);
+      addCrate(g, -1.8, -3.8, 0.62, 0.2);
+      addCrate(g, -2.4, -4.4, 0.48, -0.3);
+      addCrate(g, 1.6, 6.2, 0.55, 0.5);
+      addCooler(g, -8.2, 4.0, 0.2);
+      addCooler(g, 5.4, -4.6, -0.4);
+      addCooler(g, -13.4, 3.6, 0.5);
+      addTrashCan(g, -3.9, 3.2);
+      addTrashCan(g, 7.0, 1.8);
+      addTrafficCone(g, -4.6, 10.8);
+      addTrafficCone(g, 4.6, 10.8);
       // 入口旗阵
-      for (let i = 0; i < 5; i++) addFlag(g, -6 + i * 3, 0, 12.5, 4.6 + (i % 2) * 0.7, ['orange', 'red', 'yellow', 'blue', 'teal'][i], 1.05, 0.2);
+      for (let i = 0; i < 7; i++) addFlag(g, -9 + i * 3, 0, 12.5, 4.6 + (i % 2) * 0.7, ['orange', 'red', 'yellow', 'blue', 'teal', 'orange', 'white'][i], 1.05, 0.2);
       addGroup(g, spot.x, spot.z, 0.18);
     }
   }
@@ -433,7 +667,15 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       const spot = flatAround(c.x, c.z, 18, 55);
       const g = new THREE.Group();
       addOverlookDeck(g);
+      addRamada(g, -1.1, -0.9, 5.4, 3.2, 3.35, 0);
+      addBench(g, -1.7, 0.35, 0);
+      addBench(g, 1.4, -1.35, Math.PI);
+      addTrashCan(g, -3.3, -1.5);
+      addTrafficCone(g, 2.0, 3.8);
       addFlag(g, -4.8, 0, 2.4, 5.0, 'red', 0.95, 0.2);
+      // 入口石板与矮石堆
+      for (let i = 0; i < 4; i++) addBox(g, 1.5, 0.08, 0.55, mats.weathered, 0.1, 0.04, 3.0 + i * 0.7, 0.04 * (i - 1));
+      addCairn(g, 3.7, 2.4, 1.0);
       addGroup(g, spot.x, spot.z, -0.5, true);
     }
   }
@@ -688,8 +930,15 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   }
 
   let time = 0;
-  function update(dt) {
+  let nightNow = null;
+  function update(dt, night = false) {
     time += dt;
+    if (night !== nightNow) {
+      nightNow = night;
+      mats.bulb.color.setHex(night ? 0xffd98a : 0x5c4a36);
+      mats.ember.color.setHex(night ? 0xff7a2a : 0x2a1a12);
+      for (const sp of nightGlows) { sp.visible = night; sp.material.opacity = night ? 0.55 : 0; }
+    }
     for (const f of flags) {
       const u = f.userData;
       f.rotation.y = u.base + Math.sin(time * 3.0 + u.ph) * u.amp;
