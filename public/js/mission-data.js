@@ -20,8 +20,9 @@ export const MAIN_BATCH_REQUIREMENTS = Object.freeze({
 // 新档沙地车出生点：空槽直开与显式新建必须共用这一份数据。
 export const INITIAL_SPAWN = Object.freeze({ x: 940, z: -800 });
 
-// 北杆激活后皮卡固定落点：距北杆约 31 m，避开 8 m 停车交互区。
-export const PICKUP_SPAWN = Object.freeze({ x: 671, z: -1273 });
+// 北杆激活后皮卡固定落点：位于从 M01 驶来的前向视野内、距北杆约 51 m 的平缓处，避开 8 m 停车交互区。
+// 旧落点在停车视线背后，无法兑现“通电后在灯下看到皮卡”；这里改用附近实测更平缓的前向位。
+export const PICKUP_SPAWN = Object.freeze({ x: 618, z: -1290 });
 
 export const NODE_RADIUS = Object.freeze({
   normal: 0,
@@ -40,6 +41,8 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.m01.objective', objective: '在北侧沙丘完成指定驾驶并通过终点停车交互',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 1106, z: -971 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.1, 0.2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
+    // 设施朝向来车方向：由旗口中点指向收车中心，和路线门共用同一套方位判断。
+    propAnchor: { x: 1106, z: -971, yaw: -0.75356 },
     route: {
       version: 1, calibration: 'candidate', maxStepM: 180,
       steps: [
@@ -67,6 +70,8 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.m02.objective', objective: '找到碗底现场标记，完成一次现场装置操作',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: -108, z: -2026 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
+    // 泵站正面朝向低区出口，玩家从碗底爬上来时能正视阀轮与压力表。
+    propAnchor: { x: -108, z: -2026, yaw: 0.28123 },
     route: {
       version: 2, calibration: 'candidate', maxStepM: 180,
       steps: [
@@ -105,9 +110,10 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.m03.objective', objective: '停车后完成约 1～2 秒的现场机械动作',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 650, z: -1250 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    propAnchor: { x: 650, z: -1250, yaw: 0 },
     nodeType: 'core', nodeRadius: NODE_RADIUS.core, unlocksVehicle: 'pickup',
     worldChanges: ['world.m03.northPolePowered', 'world.pickupUnlocked', 'world.m03.coreLit'], canCompleteEarly: true,
-    recordText: '北杆已通电。灯下的皮卡可以开了。',
+    recordText: '北杆已通电，检修灯沿着电缆亮到车棚，皮卡就在棚下。',
   },
   {
     id: 'M04', type: 'main', batch: 2,

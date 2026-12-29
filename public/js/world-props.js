@@ -2,9 +2,10 @@
 // 这是任务在世界里的可读锚点：玩家在接近现场时必须能看见“在哪停、这里是什么任务、是否已完成”。
 // 首批三站（M01 计程棚、M02 泵站、M03 北杆）使用差异化程序化构图与独立可动节点；其余站点保留通用现场牌。
 import * as THREE from 'three';
-import { MISSION_DATA } from './mission-data.js';
+import { MISSION_DATA, INITIAL_SPAWN, PICKUP_SPAWN } from './mission-data.js';
 import { MISSION_STATUS } from './mission-status.js';
 import { t as T } from './text.js';
+import { mechanismPose } from './mechanism-pose.js';
 
 const SIGN_W = 720, SIGN_H = 160;
 
@@ -47,7 +48,7 @@ function makeLabel() {
 }
 
 let _beamTex = null, _glowTex = null;
-let _stripeTex = null, _panelTex = null, _gaugeTex = null, _reflectorTex = null;
+let _stripeTex = null, _brakeTex = null, _panelTex = null, _gaugeTex = null, _reflectorTex = null;
 
 function beamTexture() {
   if (_beamTex) return _beamTex;
@@ -104,8 +105,27 @@ function stripeTexture() {
   return _stripeTex;
 }
 
-function wornPanelTexture() {
-  if (_panelTex) return _panelTex;
+function brakeBoardTexture() {
+  if (_brakeTex) return _brakeTex;
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 96;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#221a14'; g.fillRect(0, 0, 256, 96);
+  g.fillStyle = '#e4d6b8'; g.fillRect(8, 8, 240, 80);
+  g.fillStyle = '#d85b16';
+  for (let i = -80; i < 320; i += 78) {
+    g.beginPath();
+    g.moveTo(i, 88); g.lineTo(i + 42, 88); g.lineTo(i + 92, 8); g.lineTo(i + 50, 8); g.closePath(); g.fill();
+  }
+  g.strokeStyle = '#2d241b'; g.lineWidth = 7; g.strokeRect(5, 5, 246, 86);
+  g.fillStyle = 'rgba(50,36,24,0.24)';
+  for (let i = 0; i < 28; i++) g.fillRect((i * 43) % 240 + 8, (i * 17) % 72 + 10, 10 + (i % 5) * 5, 3);
+  _brakeTex = new THREE.CanvasTexture(cv);
+  _brakeTex.colorSpace = THREE.SRGBColorSpace;
+  return _brakeTex;
+}
+
+function wornPanelTexture() {  if (_panelTex) return _panelTex;
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 96;
   const g = cv.getContext('2d');
@@ -126,8 +146,12 @@ function gaugeTexture() {
   const g = cv.getContext('2d');
   g.fillStyle = '#e6ddc8'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
   g.strokeStyle = '#2b2219'; g.lineWidth = 4; g.stroke();
-  g.strokeStyle = '#a33a1c'; g.lineWidth = 6;
+  g.strokeStyle = '#40372e'; g.lineWidth = 7;
   g.beginPath(); g.arc(64, 64, 46, Math.PI * 0.78, Math.PI * 2.22); g.stroke();
+  g.strokeStyle = '#b34a22'; g.lineWidth = 6;
+  g.beginPath(); g.arc(64, 64, 46, Math.PI * 0.78, Math.PI * 1.56); g.stroke();
+  g.strokeStyle = '#2f8a58'; g.lineWidth = 7;
+  g.beginPath(); g.arc(64, 64, 46, Math.PI * 1.56, Math.PI * 2.22); g.stroke();
   g.strokeStyle = '#2b2219'; g.lineWidth = 2;
   for (let i = 0; i < 13; i++) {
     const a = Math.PI * 0.78 + (Math.PI * 1.44 * i) / 12;
@@ -211,6 +235,16 @@ function tubeBetween(parent, mat, a, b, r = 0.03) {
   return m;
 }
 
+// 连续弯管：用同一根 TubeGeometry 连接法兰、弯头与半埋管口，避免圆弧零件彼此悬空。
+function pipeThrough(parent, mat, points, radius = 0.1, segments = 36) {
+  const vecs = points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.32);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, segments, radius, 8, false), mat);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
 function commonMaterials() {
   return {
     concrete: new THREE.MeshStandardMaterial({ color: 0x777065, roughness: 0.95, metalness: 0.02 }),
@@ -225,8 +259,124 @@ function commonMaterials() {
   };
 }
 
-function makeFlagPole(parent, mats, x, z, height = 3.4) {
-  cyl(parent, mats.wood, 0.025, 0.03, height, x, height / 2 + 0.18, z, 0, 0, 0, 6);
+// M01：把第一组收油折角板前移到旗口前约 44 米，给高速越脊留下真实制动距离。
+function makeBrakeBoards(terrainData, gate) {
+  const root = new THREE.Group();
+  root.name = 'm01-brake-boards';
+  if (!gate?.a || !gate?.b) return root;
+  const spawn = INITIAL_SPAWN;
+  const cx = (gate.a.x + gate.b.x) * 0.5, cz = (gate.a.z + gate.b.z) * 0.5;
+  const dx = cx - spawn.x, dz = cz - spawn.z, len = Math.hypot(dx, dz);
+  if (!(len > 80)) return root;
+  const ux = dx / len, uz = dz / len;
+  const bx = cx - ux * 44, bz = cz - uz * 44;
+  const sx = -uz, sz = ux;
+  const mats = commonMaterials();
+  const stripe = new THREE.MeshStandardMaterial({ map: brakeBoardTexture(), roughness: 0.82, metalness: 0.05, side: THREE.DoubleSide });
+  for (const [side, h] of [[-1, 1.62], [1, 1.34]]) {
+    const x = bx + sx * side * 3.8, z = bz + sz * side * 3.8;
+    const g = new THREE.Group();
+    g.position.set(x, terrainData.height(x, z) + 0.02, z);
+    box(g, mats.darkMetal, 0.08, h, 0.08, -0.64, h / 2, 0);
+    box(g, mats.darkMetal, 0.08, h, 0.08, 0.64, h / 2, 0);
+    box(g, mats.metal, 2.18, 0.07, 0.07, 0, h - 0.04, 0.02);
+    for (const k of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.52), stripe);
+      panel.position.set(k * 0.52, h + 0.02, 0.02);
+      panel.rotation.y = -k * 0.24;
+      panel.castShadow = true;
+      g.add(panel);
+    }
+    g.rotation.y = Math.atan2(spawn.x - x, spawn.z - z);
+    root.add(g);
+  }
+  return root;
+}
+
+// M03：按真实皮卡出场位生成整车间棚。四根立柱各自落到地面，棚顶保持同一水平面。
+function makePickupCarport(terrainData, spawn, lampMat) {
+  const g = new THREE.Group();
+  g.name = 'pickup-carport';
+  const mats = commonMaterials();
+  const cx = spawn.x, cz = spawn.z;
+  const centerY = terrainData.height(cx, cz);
+  g.position.set(cx, centerY, cz);
+  const halfW = 2.35, halfL = 3.65;
+  const corners = [[-halfW, -halfL], [halfW, -halfL], [-halfW, halfL], [halfW, halfL]];
+  const localGround = corners.map(([x, z]) => terrainData.height(cx + x, cz + z) - centerY);
+  const eaveY = Math.max(...localGround) + 3.15;
+  const roofY = eaveY + 0.24;
+  for (let i = 0; i < 4; i++) {
+    const [x, z] = corners[i], gy = localGround[i];
+    cyl(g, mats.concrete, 0.29, 0.34, 0.30, x, gy + 0.11, z, 0, 0, 0, 10);
+    const bottom = gy + 0.18, top = eaveY + 0.05, h = top - bottom;
+    box(g, mats.metal, 0.16, h, 0.16, x, (top + bottom) * 0.5, z);
+  }
+  for (const x of [-halfW, halfW]) box(g, mats.metal, 0.16, 0.20, 2 * halfL + 0.5, x, eaveY, 0);
+  for (const z of [-halfL, halfL]) box(g, mats.metal, 2 * halfW + 0.45, 0.18, 0.16, 0, eaveY, z);
+  for (const z of [-halfL, halfL]) for (const side of [-1, 1]) {
+    tubeBetween(g, mats.metal, [side * halfW, eaveY - 0.95, z], [side * (halfW - 0.95), eaveY - 0.08, z], 0.035);
+  }
+  box(g, mats.rust, 2 * halfW + 0.95, 0.10, 2 * halfL + 0.95, 0, roofY, 0);
+  for (const x of [-2.47, -1.23, 0, 1.23, 2.47]) box(g, mats.darkMetal, 0.07, 0.07, 2 * halfL + 0.8, x, roofY + 0.09, 0);
+  box(g, mats.darkMetal, 0.08, 0.09, 2 * halfL + 0.8, 0, roofY + 0.11, 0);
+  const glows = [];
+  for (const z of [-1.8, 1.8]) {
+    box(g, mats.darkMetal, 2.65, 0.12, 0.22, 0, eaveY - 0.18, z);
+    box(g, lampMat, 2.45, 0.045, 0.13, 0, eaveY - 0.25, z);
+    const gl = makeGlow(0xffe2a8, 3.0); gl.position.set(0, eaveY - 0.28, z); g.add(gl); glows.push(gl);
+  }
+  const light = new THREE.PointLight(0xffe2a8, 0, 38, 2);
+  light.position.set(0, eaveY - 0.35, 0); g.add(light);
+  return {
+    group: g, light, glows,
+    attach: { x: cx + halfW, y: centerY + eaveY, z: cz + halfL },
+    info: {
+      centerX: cx, centerZ: cz, bayWidth: halfW * 2, bayLength: halfL * 2,
+      eaveClearance: eaveY - Math.max(...localGround),
+      cornerGroundSpread: Math.max(...localGround) - Math.min(...localGround), lampCount: 2,
+    },
+  };
+}
+
+// 北杆配电柜到车棚的检修线：两根基杆加悬垂电缆，通电后沿路径依次提供低亮度照明。
+function makeNorthServiceLink(terrainData, start, end, lampMat) {
+  const g = new THREE.Group();
+  g.name = 'north-service-link';
+  const mats = commonMaterials();
+  const glows = [];
+  const supports = [{ x: start.x, y: start.y, z: start.z }];
+  const total = Math.hypot(end.x - start.x, end.z - start.z) || 1;
+  // 检修线沿车道右侧敷设，两根中间支杆让出车辆从车棚驶出的直线通道。
+  const sideX = -(end.z - start.z) / total * 3.4, sideZ = (end.x - start.x) / total * 3.4;
+  for (const t of [0.34, 0.68]) {
+    const x = start.x + (end.x - start.x) * t + sideX;
+    const z = start.z + (end.z - start.z) * t + sideZ;
+    const gy = terrainData.height(x, z);
+    const desired = start.y + (end.y - start.y) * t;
+    const topY = Math.max(desired, gy + 2.65);
+    const baseY = gy + 0.06, h = Math.max(1.2, topY - baseY);
+    box(g, mats.concrete, 0.28, 0.20, 0.28, x, gy + 0.08, z);
+    box(g, mats.metal, 0.11, h, 0.11, x, baseY + h * 0.5, z);
+    box(g, mats.darkMetal, 0.36, 0.12, 0.18, x, topY - 0.62, z);
+    box(g, lampMat, 0.27, 0.045, 0.11, x, topY - 0.69, z);
+    const gl = makeGlow(0xffe2a8, 3.0); gl.position.set(x, topY - 0.72, z); g.add(gl); glows.push(gl);
+    supports.push({ x, y: topY, z });
+  }
+  supports.push({ x: end.x, y: end.y, z: end.z });
+  const pts = [];
+  for (let i = 0; i < supports.length; i++) {
+    pts.push(supports[i]);
+    if (i < supports.length - 1) {
+      const a = supports[i], b = supports[i + 1];
+      pts.push({ x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 - 0.26, z: (a.z + b.z) * 0.5 });
+    }
+  }
+  pipeThrough(g, mats.rubber, pts.map((p) => [p.x, p.y, p.z]), 0.028, 44);
+  return { group: g, glows, info: { poleCount: 2, cableSegments: pts.length } };
+}
+
+function makeFlagPole(parent, mats, x, z, height = 3.4) {  cyl(parent, mats.wood, 0.025, 0.03, height, x, height / 2 + 0.18, z, 0, 0, 0, 6);
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), new THREE.MeshBasicMaterial({ color: 0xd96b1e, side: THREE.DoubleSide }));
   flag.position.set(x + 0.33, height + 0.03, z);
   parent.add(flag);
@@ -240,17 +390,8 @@ function makeM01() {
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a2a1a });
   // 压实停靠位与半埋基座
   box(g, mats.concrete, 4.2, 0.16, 3.0, 0, 0.08, 0);
-  // 入口高旗由路线第一道方向门的真实端点生成，不再堆在计程棚旁误导玩家。
-  // 右侧两道由高到低的收油折角板
-  const stripeMat = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide });
-  for (let i = 0; i < 2; i++) {
-    const h = 1.5 - i * 0.42;
-    cyl(g, mats.darkMetal, 0.04, 0.05, h, 1.55 + i * 0.55, h / 2 + 0.16, 1.15 - i * 0.5, 0, 0, 0, 6);
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.42), stripeMat);
-    board.position.set(1.55 + i * 0.55, h + 0.02, 1.1 - i * 0.5);
-    board.rotation.set(-0.35, 0.55, 0.12);
-    g.add(board);
-  }
+  // 入口高旗和收油折角板分别由路线真门端点与提前制动位置生成，不再堆在计程棚旁。
+
   // 约 3 米宽矮计程棚，向车道挑出一角；棚柱不占停车中心
   cyl(g, mats.metal, 0.06, 0.07, 2.35, -1.3, 1.33, 0.85, 0, 0, 0, 8);
   cyl(g, mats.metal, 0.06, 0.07, 2.35, 0.9, 1.33, 0.85, 0, 0, 0, 8);
@@ -329,9 +470,11 @@ function makeM02() {
   wheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), mats.metal));
   cyl(wheel, mats.rust, 0.028, 0.028, 0.2, 0, 0.42, 0, 0, 0, 0, 6);
   g.add(wheel);
-  // 大指针压力表
+  // 大指针压力表：表盘只朝停车带一面，背面为实心金属壳，避免从泵后看到镜像答案。
   const gaugeY = 2.12, gaugeZ = 0.44;
-  const gaugeFace = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55, side: THREE.DoubleSide }));
+  const gaugeBack = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.08, 24), mats.darkMetal);
+  gaugeBack.rotation.x = Math.PI / 2; gaugeBack.position.set(-0.15, gaugeY, gaugeZ - 0.05); g.add(gaugeBack);
+  const gaugeFace = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55 }));
   gaugeFace.position.set(-0.15, gaugeY, gaugeZ); g.add(gaugeFace);
   const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.035, 8, 24), mats.darkMetal);
   bezel.position.set(-0.15, gaugeY, gaugeZ + 0.012); g.add(bezel);
@@ -341,16 +484,28 @@ function makeM02() {
   box(needle, new THREE.MeshBasicMaterial({ color: 0xff7a3c }), 0.03, 0.21, 0.018, 0, 0.105, 0);
   g.add(needle);
   cyl(g, mats.darkMetal, 0.05, 0.05, 0.7, -0.15, gaugeY - 0.52, gaugeZ - 0.08, 0, 0, 0, 8);
-  // 两根露出沙面的粗弯管，从碗底和台地外侧都提示出口方向
-  const arc1 = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.1, 8, 16, Math.PI * 0.55), mats.rust);
-  arc1.position.set(-1.65, 0.85, 0.2); arc1.rotation.set(0, 0.35, -0.2); g.add(arc1);
-  const arc2 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.085, 8, 16, Math.PI * 0.5), mats.darkMetal);
-  arc2.position.set(1.85, 0.72, -0.3); arc2.rotation.set(0, -0.4, 0.35); g.add(arc2);
-  // 出口反光板：完成后翻面，面向停车带
+  // 进、出口各一根连续管路：泵壳/底座 -> 弯头 -> 支撑 -> 半埋管口，端点都落回设备或地面。
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0xc89556, roughness: 1, metalness: 0 });
+  for (const [x, z, s] of [[-2.38, 0.44, 0.68], [2.28, 0.36, 0.62]]) {
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), sandMat);
+    mound.scale.set(s, 0.15, s * 0.78); mound.position.set(x, 0.02, z); mound.receiveShadow = true; g.add(mound);
+  }
+  box(g, mats.concrete, 0.52, 0.44, 0.56, -2.25, 0.22, 0.44);
+  box(g, mats.concrete, 0.58, 0.34, 0.58, 2.30, 0.17, 0.32);
+  pipeThrough(g, mats.rust, [[-2.46, 0.12, 0.44], [-2.44, 0.44, 0.42], [-2.15, 0.72, 0.28], [-1.52, 0.93, 0.10], [-0.25, 1.02, 0.04]], 0.095, 36);
+  cyl(g, mats.darkMetal, 0.15, 0.15, 0.15, -0.25, 1.02, 0.04, 0, 0, Math.PI / 2, 12);
+  pipeThrough(g, mats.darkMetal, [[1.34, 1.18, 0.0], [1.78, 1.18, 0.02], [2.16, 1.10, 0.15], [2.50, 0.82, 0.28], [2.56, 0.40, 0.34], [2.46, 0.10, 0.42], [2.04, 0.06, 0.30]], 0.11, 40);
+  cyl(g, mats.darkMetal, 0.18, 0.18, 0.16, 1.40, 1.18, 0.01, 0, 0, Math.PI / 2, 12);
+  cyl(g, mats.metal, 0.15, 0.15, 0.14, 2.54, 0.56, 0.32, 0.4, 0, 0.3, 12);
+  // 出口反光板：有厚度的两面两材质，背面不再透出答案。
   cyl(g, mats.wood, 0.045, 0.055, 2.0, -1.75, 1.25, -0.78, 0, 0, 0, 8);
   const reflector = new THREE.Group();
   reflector.position.set(-1.75, 1.88, -0.72);
-  const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.64), new THREE.MeshStandardMaterial({ map: reflectorTexture(), roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide }));
+  const reflectorFront = new THREE.MeshStandardMaterial({ map: reflectorTexture(), roughness: 0.45, metalness: 0.25 });
+  const reflectorBack = new THREE.MeshStandardMaterial({ color: 0x7e888b, roughness: 0.72, metalness: 0.30 });
+  const panelMesh = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.64, 0.055),
+    [mats.darkMetal, mats.darkMetal, mats.darkMetal, mats.darkMetal, reflectorFront, reflectorBack]);
+  panelMesh.castShadow = true;
   reflector.add(panelMesh);
   reflector.rotation.y = Math.PI * 0.85;
   g.add(reflector);
@@ -360,7 +515,10 @@ function makeM02() {
   const glow = makeGlow(0xffb34d, 2.2); glow.position.copy(lamp.position); g.add(glow);
   const label = makeLabel(); label.sprite.position.set(0, 4.5, 0); g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a); g.add(beacon);
-  return { group: g, label, beacon, lampMat, glows: [glow], mechanism: { wheel, needle, reflector } };
+  return {
+    group: g, label, beacon, lampMat, glows: [glow], mechanism: { wheel, needle, reflector },
+    details: { pipeMeshes: 2, gaugeDepth: 0.08, reflectorThickness: 0.055 },
+  };
 }
 
 // ---------- M03 北杆通电：沿检修线恢复通电 ----------
@@ -433,20 +591,7 @@ function makeNorthPole() {
   tubeBetween(g, mats.rubber, [1.0, 1.9, -0.55], [0.8, 10.5, 0], 0.028);
   tubeBetween(g, mats.rubber, [0.3, 1.85, -0.35], [0.4, 9.55, 0], 0.024);
   for (const x of [1.0, 2.2]) cyl(g, mats.metal, 0.035, 0.035, 0.16, x, 10.78, 0, 0, 0, 0, 6); // 电缆卡箍
-  // 停车棚：棚灯夜里照亮停车位，即使皮卡已开走也照亮空车位
-  const shelter = new THREE.Group();
-  shelter.position.set(2.55, 0, -1.35);
-  for (const [x, z] of [[-1.25, -0.85], [1.25, -0.85], [-1.25, 0.85], [1.25, 0.85]]) {
-    cyl(shelter, mats.metal, 0.055, 0.065, 2.5, x, 1.35, z, 0, 0, 0, 8);
-  }
-  box(shelter, mats.rust, 3.1, 0.1, 2.3, 0, 2.62, 0, -0.08, 0, 0);
-  box(shelter, mats.metal, 3.1, 0.08, 0.07, 0, 2.48, 1.15, -0.08, 0, 0);
-  const shelterLamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), shelterLampMat);
-  shelterLamp.position.set(0, 2.36, 0.2); shelter.add(shelterLamp);
-  const shelterLight = new THREE.PointLight(0xffe2a8, 0, 42, 2);
-  shelterLight.position.set(0, 2.2, 0.2); shelter.add(shelterLight);
-  g.add(shelter);
-  tubeBetween(g, mats.rubber, [1.45, 1.9, -0.65], [2.55, 2.5, -1.35], 0.026);
+  // 整车间棚与检修电缆按真实皮卡出场位单独搭建，见 createWorldProps 中的服务区施工。
   // 顶部点光只在通电后开启
   const point = new THREE.PointLight(0xffe2a8, 0, 90, 2);
   point.position.set(0, 10.2, 0); g.add(point);
@@ -462,8 +607,8 @@ function makeNorthPole() {
     ring.position.y = y; g.add(ring);
   }
   return {
-    group: g, label, beacon, lampMat, shelterLampMat, shelterLight, pointLight: point, glows,
-    mechanism: { wheel, leverPivot, indicator },
+    group: g, label, beacon, lampMat, shelterLampMat, pointLight: point, glows,
+    mechanism: { wheel, leverPivot, indicator }, serviceOrigin: { x: 1.45, y: 1.95, z: -0.65 },
   };
 }
 
@@ -511,13 +656,32 @@ export function createWorldProps({ scene, terrainData, missions }) {
   for (const m of MISSION_DATA) {
     const point = m.interaction?.point || m.position;
     if (!point) continue;
+    const propAnchor = m.propAnchor || point;
     const isNorthPole = m.id === 'M03';
     const built = isNorthPole ? makeNorthPole() : (m.id === 'M01' ? makeM01() : (m.id === 'M02' ? makeM02() : makeSiteProp(m)));
-    const y = terrainData.height(point.x, point.z);
-    built.group.position.set(point.x, y + 0.04, point.z);
+    const y = terrainData.height(propAnchor.x, propAnchor.z);
+    built.group.position.set(propAnchor.x, y + 0.04, propAnchor.z);
+    if (Number.isFinite(propAnchor.yaw)) built.group.rotation.y = propAnchor.yaw;
     root.add(built.group);
+    if (isNorthPole) {
+      // 车棚放在真实皮卡出场位上，大小按皮卡外廓留出前后与两侧余量；
+      // 检修灯沿电缆从配电柜逐段指向车棚，而不是把全部零件挤在杆脚。
+      const carport = makePickupCarport(terrainData, PICKUP_SPAWN, built.shelterLampMat);
+      root.add(carport.group);
+      built.carport = carport.group;
+      built.carportInfo = carport.info;
+      built.shelterLight = carport.light;
+      built.glows.push(...carport.glows);
+      const so = built.serviceOrigin || { x: 1.45, y: 1.95, z: -0.65 };
+      const start = { x: propAnchor.x + so.x, y: y + so.y, z: propAnchor.z + so.z };
+      const link = makeNorthServiceLink(terrainData, start, carport.attach, built.shelterLampMat);
+      root.add(link.group);
+      built.serviceLink = link.group;
+      built.serviceInfo = link.info;
+      built.glows.push(...link.glows);
+    }
     // point 是用作地图/标签距离的锚点；北杆的 PointLight 必须另名保存，避免展开 built 时覆盖坐标。
-    props.push({ mission: m, anchor: point, isNorthPole, ...built, key: '' });
+    props.push({ mission: m, anchor: point, propAnchor, isNorthPole, ...built, key: '' });
   }
 
   // M01 真旗口：旗杆与判定门共用 mission-data 的端点，保证玩家看到的入口就是程序检查的入口。
@@ -526,6 +690,7 @@ export function createWorldProps({ scene, terrainData, missions }) {
     const gate = m01?.route?.steps?.[0]?.targets?.find((t) => t.kind === 'gate');
     if (gate?.a && gate?.b) {
       const mats = commonMaterials();
+      root.add(makeBrakeBoards(terrainData, gate));
       const flagMat = new THREE.MeshBasicMaterial({ color: 0xff6a24, side: THREE.DoubleSide });
       for (const end of [gate.a, gate.b]) {
         const marker = new THREE.Group();
@@ -552,16 +717,18 @@ export function createWorldProps({ scene, terrainData, missions }) {
   const clamp01 = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
   function applyMechanism(p, progress) {
     const pr = clamp01(progress);
+    const pose = mechanismPose(p.mission?.id, pr);
     const mech = p.mechanism || {};
-    if (mech.wheel) mech.wheel.rotation.z = pr * Math.PI * 2;
-    if (mech.leverPivot) mech.leverPivot.rotation.z = 0.2 + pr * Math.PI * 0.75;
-    if (mech.flip) mech.flip.rotation.x = -pr * Math.PI;
-    if (mech.needle) mech.needle.rotation.z = -1.1 + pr * 2.2;
-    if (mech.reflector) mech.reflector.rotation.y = (1 - pr) * Math.PI * 0.85;
-    if (mech.indicator) mech.indicator.rotation.z = -0.55 + pr * 1.1;
+    if (mech.wheel) mech.wheel.rotation.z = (pose.wheel ?? pr) * Math.PI * 2;
+    if (mech.leverPivot) mech.leverPivot.rotation.z = 0.2 + (pose.lever ?? pr) * Math.PI * 0.75;
+    if (mech.flip) mech.flip.rotation.x = -(pose.flip ?? pr) * Math.PI;
+    if (mech.needle) mech.needle.rotation.z = -1.1 + (pose.needle ?? pr) * 2.2;
+    if (mech.reflector) mech.reflector.rotation.y = (1 - (pose.reflector ?? pr)) * Math.PI * 0.85;
+    if (mech.indicator) mech.indicator.rotation.z = -0.55 + (pose.indicator ?? pr) * 1.1;
     if (mech.roofFlag) {
-      mech.roofFlag.scale.x = 0.15 + 0.85 * pr;
-      mech.roofFlag.rotation.y = (1 - pr) * 1.1;
+      const rf = pose.roofFlag ?? pr;
+      mech.roofFlag.scale.x = 0.15 + 0.85 * rf;
+      mech.roofFlag.rotation.y = (1 - rf) * 1.1;
     }
     p.mechanismProgress = pr;
   }
@@ -601,7 +768,7 @@ export function createWorldProps({ scene, terrainData, missions }) {
         p.lampMat.color.setHex(powered ? 0xfff2b8 : 0x4a2c14);
         if (p.pointLight) p.pointLight.intensity = powered ? 80 : 0;
         if (p.shelterLampMat) p.shelterLampMat.color.setHex(powered ? 0xfff2b8 : 0x3a2414);
-        if (p.shelterLight) p.shelterLight.intensity = powered ? 45 : 0;
+        if (p.shelterLight) p.shelterLight.intensity = powered ? 70 : 0;
         p.beacon.material.color.setHex(powered ? 0xffe2a8 : 0xffcf7a);
         p.beacon.visible = !powered && !hidden;
         for (const gl of p.glows) { gl.visible = powered; gl.material.opacity = powered ? 0.85 : 0; }

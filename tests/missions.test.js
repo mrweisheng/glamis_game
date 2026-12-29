@@ -38,6 +38,23 @@ test('任务坐标与文档一致，未标定落点明确标记', () => {
   assert.equal(byId.M03.unlocksVehicle, 'pickup');
 });
 
+test('首批三站的设施锚点与停车交互点分开建模，并朝向真实来车方向', () => {
+  const byId = Object.fromEntries(MISSION_DATA.map((m) => [m.id, m]));
+  for (const id of ['M01', 'M02', 'M03']) {
+    const m = byId[id];
+    assert.ok(m.propAnchor, `${id} 缺少独立设施锚点`);
+    assert.notEqual(m.propAnchor, m.interaction.point, `${id} 设施锚点不能复用地标对象`);
+    assert.ok(Number.isFinite(m.propAnchor.x) && Number.isFinite(m.propAnchor.z) && Number.isFinite(m.propAnchor.yaw));
+  }
+  const m01Gate = byId.M01.route.steps[0].targets[0];
+  const m01GateMid = { x: (m01Gate.a.x + m01Gate.b.x) * 0.5, z: (m01Gate.a.z + m01Gate.b.z) * 0.5 };
+  const m01Yaw = Math.atan2(m01GateMid.x - byId.M01.interaction.point.x, m01GateMid.z - byId.M01.interaction.point.z);
+  assert.ok(Math.abs(byId.M01.propAnchor.yaw - m01Yaw) < 0.01, 'M01 计程棚应面向旗口来车方向');
+  const m02Low = byId.M02.route.steps[0].targets[0].center;
+  const m02Yaw = Math.atan2(m02Low.x - byId.M02.interaction.point.x, m02Low.z - byId.M02.interaction.point.z);
+  assert.ok(Math.abs(byId.M02.propAnchor.yaw - m02Yaw) < 0.01, 'M02 泵站正面应朝向低区出口');
+});
+
 test('任务数据具备完整执行字段', () => {
   for (const m of MISSION_DATA) {
     assert.ok(m.id && m.title && m.type && (m.type === 'optional' || m.batch != null));

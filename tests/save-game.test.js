@@ -150,7 +150,7 @@ test('新档与显式新建共用出生朝向、初始追踪与稳定锚', () =>
   assert.equal(empty.missions.trackedId, 'M01');
   assert.deepEqual(empty.missions.status, { M01: 'tracked', M02: 'available', M03: 'available' });
   assert.equal(empty.vehicles.pickup.driveMode, '4H');
-  assert.deepEqual(empty.vehicles.pickup.position, { x: 671, y: 0, z: -1273 });
+  assert.deepEqual(empty.vehicles.pickup.position, { x: 618, y: 0, z: -1290 });
   assert.deepEqual(empty.lastStablePositions.pickup, { x: 760, y: 0, z: -1250, yaw: 0 });
   const restored = createMissionSystem(empty.missions);
   assert.equal(restored.trackedId, 'M01');

@@ -88,7 +88,7 @@ export function scanAll() {
     candidates.push(row(terrain, id, 'candidate', p.x, p.z));
   }
   const anchors = [
-    row(terrain, 'pickup-spawn', 'spawn', 671, -1273),
+    row(terrain, 'pickup-spawn', 'spawn', 618, -1290),
     row(terrain, 'pickup-recovery', 'anchor', PICKUP_RECOVERY_ANCHOR.x, PICKUP_RECOVERY_ANCHOR.z),
   ];
   return { current, candidates, anchors };
