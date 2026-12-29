@@ -23,8 +23,11 @@ export function createHudController({ hud, radar, settings, missions, parking, v
     const car = getCar();
     const tracked = missions.getTracked();
     if (tracked) {
-      const d = Math.hypot(car.pos.x - tracked.position.x, car.pos.z - tracked.position.z);
-      hud.setMission({ title: T(tracked.titleKey), objective: T(tracked.objectiveKey), distanceText: formatDistance(d) });
+      const obj = missions.getObjective?.(tracked.id);
+      const point = obj?.point || tracked.position;
+      const objective = obj?.textKey ? (T(obj.textKey) || obj.text) : (obj?.text || T(tracked.objectiveKey));
+      const d = Math.hypot(car.pos.x - point.x, car.pos.z - point.z);
+      hud.setMission({ title: T(tracked.titleKey), objective, distanceText: formatDistance(d) });
     } else {
       hud.setMission(null);
     }
@@ -71,12 +74,14 @@ export function createHudController({ hud, radar, settings, missions, parking, v
       _f.set(0, 0, 1).applyQuaternion(car.quat);
       const blips = bots.map(b => ({ x: b.car.pos.x, z: b.car.pos.z, color: '#' + new THREE.Color(b.tint).getHexString(), kind: 'bot' }));
       const tracked = missions.getTracked();
-      if (tracked?.position) blips.push({ x: tracked.position.x, z: tracked.position.z, color: '#ff8a3c', kind: 'target' });
+      const trackedPoint = tracked ? (missions.getObjective?.(tracked.id)?.point || tracked.position) : null;
+      if (trackedPoint) blips.push({ x: trackedPoint.x, z: trackedPoint.z, color: '#ff8a3c', kind: 'target' });
       radar.draw({ x: car.pos.x, z: car.pos.z, fx: _f.x, fz: _f.z }, blips);
       const vehicles = blips.filter(b => b.kind !== 'target');
       const inRange = vehicles.filter(b => Math.hypot(b.x - car.pos.x, b.z - car.pos.z) <= radar.range).length;
       const rng = radar.range >= 1000 ? fmt('{v} 公里', { v: radar.range / 1000 }) : fmt('{v} 米', { v: radar.range });
-      $('radarinfo').textContent = fmt('范围内 {n}/{total} · {range}', { n: inRange, total: vehicles.length, range: rng });
+      // 单人离线默认无电脑车：不显示误导性的“范围内 0/0”，只保留范围刻度说明。
+      $('radarinfo').textContent = vehicles.length ? fmt('范围内 {n}/{total} · {range}', { n: inRange, total: vehicles.length, range: rng }) : '';
     }
     if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').style.opacity = 0; }
   }

@@ -1,6 +1,6 @@
 // 调试传送：正常玩法、帮助与菜单都不提供入口，只保留 ?debug 下的调试钩子。
 // 传送不点亮新区域，并切断探索轨迹连接与车辙笔。
-export function createDebugTeleport({ params, terrainData, spawn, spawnYaw, getCar, getBots, getPens, clearContacts, getTlog, exploration, menu, resetCamera, toast, fmt }) {
+export function createDebugTeleport({ params, terrainData, spawn, spawnYaw, getCar, getBots, getPens, clearContacts, getTlog, exploration, menu, resetCamera, onTeleport, toast, fmt }) {
   const H = (x, z) => terrainData.height(x, z);
 
   function teleportPose(p, placeXZ) {
@@ -54,6 +54,7 @@ export function createDebugTeleport({ params, terrainData, spawn, spawnYaw, getC
     // 电脑沙地车跟着一起过去
     for (const b of bots) { b.spawnNear(t.x, t.z, 80, 400); b.prevContact = [null, null, null, null]; for (const pn of b.pens) pn.lift(); }
     exploration.markDiscontinuity();
+    onTeleport?.();
     resetCamera();
     menu.toggle(false);
     toast(fmt('调试传送：{name}', { name: p.name }));

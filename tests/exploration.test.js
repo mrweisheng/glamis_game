@@ -140,3 +140,20 @@ test('奖励扩散与点亮不会自动发现隐藏可选任务', () => {
   assert.equal(map.isExploredAt(1500, -300), false);
 });
 
+
+test('探索版本号：位图变化时递增，供地图雾层缓存失效', () => {
+  const map = new ExplorationMap();
+  const v0 = map.version;
+  map.recordDrivingPosition(940, -800);
+  map.recordDrivingPosition(980, -800);
+  assert.ok(map.version > v0, '新轨迹点亮后版本号应递增');
+  const v1 = map.version;
+  map.recordDrivingPosition(980, -800);
+  assert.equal(map.version, v1, '没有新点亮时不应无谓失效缓存');
+  map.activateNode('M03', 650, -1250, 'core');
+  map.commitNode('M03');
+  assert.ok(map.version > v1, '节点扩散写入位图后应递增');
+  const v2 = map.version;
+  map.load(map.serialize());
+  assert.ok(map.version > v2, '读档替换位图后应递增');
+});

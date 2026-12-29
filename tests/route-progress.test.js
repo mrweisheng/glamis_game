@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ROUTE_EVENT, ROUTE_REASON, validateRouteDefinition, normalizeRouteState, stepRouteProgress,
+} from '../public/js/route-progress.js';
+
+const circle = (id, x, z, radius, extra = {}) => ({ id, kind: 'circle', center: { x, z }, radius, ...extra });
+const gate = (id, z, direction = 'both', extra = {}) => ({
+  id, kind: 'gate', a: { x: -5, z }, b: { x: 5, z }, direction, ...extra,
+});
+const step = (id, targets, extra = {}) => ({ id, objectiveText: `${id} 目标`, targets, ...extra });
+const route = (steps, extra = {}) => ({ version: 1, missionId: 'T01', steps, ...extra });
+const input = (r, state, prev, curr, over = {}) => stepRouteProgress({
+  route: r, state, vehicleId: 'sandrail', prev, curr, dt: 1 / 60, grounded: true, ...over,
+});
+
+test('路线定义校验：ID、半径、门端点、方向与中文目标文本', () => {
+  const valid = route([
+    step('s1', [circle('c1', 0, 0, 8)]),
+    step('s2', [gate('g1', 20, 'positive')]),
+  ]);
+  assert.deepEqual(validateRouteDefinition(valid), []);
+  const bad = route([
+    step('dup', [circle('c', 0, 0, 0)]),
+    step('dup', [gate('g', 0, 'sideways'), { id: 'g2', kind: 'gate', a: { x: 0, z: 0 }, b: { x: 0, z: 0 } }]),
+    { id: 's3', targets: [] },
+  ], { version: 0 });
+  const problems = validateRouteDefinition(bad).join('|');
+  assert.match(problems, /version/);
+  assert.match(problems, /step id 重复/);
+  assert.match(problems, /radius 必须为正数/);
+  assert.match(problems, /direction 非法/);
+  assert.match(problems, /不能重合/);
+  assert.match(problems, /缺少 objectiveText/);
+  assert.match(problems, /缺少 targets/);
+});
+
+test('圆区路线：高速穿透可命中，切线与圈外不误判，完成后边界抖动不重复发事件', () => {
+  const r = route([step('entry', [circle('bowl', 0, 0, 5)])]);
+  const state0 = normalizeRouteState(r);
+  // 两端都在圈外的高速线段穿过圆区
+  const high = input(r, state0, { x: -20, z: 0 }, { x: 20, z: 0 });
+  assert.equal(high.changed, true);
+  assert.equal(high.state.completed, true);
+  assert.equal(high.events[0].type, ROUTE_EVENT.STEP);
+  assert.equal(high.events[0].stepId, 'entry');
+  assert.ok(Math.abs(high.events[0].t - 0.375) < 1e-9);
+  // 恰好在圆外 0.1 m 的平行线不命中
+  const outside = input(r, state0, { x: -20, z: 5.1 }, { x: 20, z: 5.1 });
+  assert.equal(outside.changed, false);
+  // 已有进度后再次经过边界不得重复发奖
+  const again = input(r, high.state, { x: -20, z: 0 }, { x: 20, z: 0 });
+  assert.equal(again.changed, false);
+  assert.equal(again.events.length, 0);
+  // 当前就在圈内且没有位移：按当前位置命中
+  const inside = input(r, state0, { x: 0, z: 0 }, { x: 0, z: 0 });
+  assert.equal(inside.changed, true);
+});
+
+test('方向门：高速过面、横向范围、方向与切线判定', () => {
+  const r = route([step('northGate', [gate('g1', 0, 'positive')])]);
+  const state0 = normalizeRouteState(r);
+  const hit = input(r, state0, { x: 0, z: -50 }, { x: 0, z: 50 });
+  assert.equal(hit.changed, true);
+  assert.ok(Math.abs(hit.events[0].t - 0.5) < 1e-9);
+  const reverse = input(r, state0, { x: 0, z: 50 }, { x: 0, z: -50 });
+  assert.equal(reverse.changed, false, '逆行不得完成有方向门');
+  const lateral = input(r, state0, { x: 5.1, z: -10 }, { x: 5.1, z: 10 });
+  assert.equal(lateral.changed, false, '门横向范围外不得命中');
+  const parallel = input(r, state0, { x: -10, z: 0 }, { x: 10, z: 0 });
+  assert.equal(parallel.changed, false, '沿门线不穿过面');
+  const fromEdge = input(r, state0, { x: 0, z: 0 }, { x: 0, z: 1 });
+  assert.equal(fromEdge.changed, true, '从门线上正向离开应按正向过面');
+});
+
+test('同帧多门按交点时间排序；顺序颠倒时只结算先到的那一步', () => {
+  const r = route([
+    step('g1', [gate('a', 0, 'positive')]),
+    step('g2', [gate('b', 10, 'positive')]),
+  ]);
+  const state0 = normalizeRouteState(r);
+  const both = input(r, state0, { x: 0, z: -5 }, { x: 0, z: 15 });
+  assert.equal(both.state.completed, true);
+  assert.deepEqual(both.events.map((e) => e.type), [ROUTE_EVENT.STEP, ROUTE_EVENT.STEP, ROUTE_EVENT.COMPLETED]);
+  assert.equal(both.events[0].stepId, 'g1');
+  assert.equal(both.events[1].stepId, 'g2');
+  assert.ok(both.events[0].t < both.events[1].t);
+
+  const reversed = route([
+    step('g2', [gate('b', 10, 'positive')]),
+    step('g1', [gate('a', 0, 'positive')]),
+  ]);
+  const out = input(reversed, normalizeRouteState(reversed), { x: 0, z: -5 }, { x: 0, z: 15 });
+  assert.equal(out.changed, true);
+  assert.equal(out.state.stepIndex, 1);
+  assert.equal(out.state.completed, false);
+  assert.deepEqual(out.events.map((e) => e.stepId), ['g2']);
+});
+
+test('跳点、断点、腾空与车辆归属：不连线、不飞越、不让另一辆车补完', () => {
+  const r = route([
+    step('g1', [gate('a', 0, 'positive')]),
+    step('g2', [gate('b', 10, 'positive')]),
+  ]);
+  const state0 = normalizeRouteState(r);
+  const jump = input(r, state0, { x: 0, z: -200 }, { x: 0, z: 200 });
+  assert.equal(jump.changed, false);
+  assert.equal(jump.reason, ROUTE_REASON.JUMP);
+  const discontinuity = input(r, state0, { x: 0, z: -1 }, { x: 0, z: 1 }, { discontinuity: true });
+  assert.equal(discontinuity.reason, ROUTE_REASON.DISCONTINUITY);
+
+  const airRoute = route([step('jumpGate', [gate('a', 0, 'positive')])]);
+  const air = input(airRoute, normalizeRouteState(airRoute), { x: 0, z: -10 }, { x: 0, z: 10 }, { grounded: false });
+  assert.equal(air.changed, false, '未标记冲坡口的门不得靠腾空命中');
+  const airAllowed = route([step('jumpGate', [gate('a', 0, 'positive', { allowAirborne: true })])]);
+  const airOk = input(airAllowed, normalizeRouteState(airAllowed), { x: 0, z: -10 }, { x: 0, z: 10 }, { grounded: false });
+  assert.equal(airOk.changed, true);
+
+  // 沙地车过第一门后切到皮卡：第二门不得由另一辆车补完
+  const first = input(r, state0, { x: 0, z: -1 }, { x: 0, z: 1 }, { vehicleId: 'sandrail' });
+  assert.equal(first.state.stepIndex, 1);
+  assert.equal(first.state.ownerVehicleId, 'sandrail');
+  const other = input(r, first.state, { x: 0, z: 9 }, { x: 0, z: 11 }, { vehicleId: 'pickup' });
+  assert.equal(other.changed, false);
+  assert.equal(other.reason, ROUTE_REASON.VEHICLE_MISMATCH);
+  const same = input(r, first.state, { x: 0, z: 9 }, { x: 0, z: 11 }, { vehicleId: 'sandrail' });
+  assert.equal(same.state.completed, true);
+});
+
+test('路线状态兼容：无效版本回安全起点，已完成任务保留永久完成', () => {
+  const r = route([step('s1', [circle('c1', 0, 0, 5)]), step('s2', [circle('c2', 20, 0, 5)])]);
+  const badVersion = normalizeRouteState(r, { version: 999, stepIndex: 2, completed: true, ownerVehicleId: 'pickup' });
+  assert.deepEqual(badVersion, { version: 1, stepIndex: 0, completed: false, ownerVehicleId: null });
+  const kept = normalizeRouteState(r, { version: 999, stepIndex: 0 }, { missionCompleted: true });
+  assert.equal(kept.completed, true);
+  assert.equal(kept.stepIndex, 2);
+  const current = normalizeRouteState(r, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
+  assert.deepEqual(current, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
+});

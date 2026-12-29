@@ -36,6 +36,7 @@ import { createWorldSurfaceMap } from './world-zones.js';
 import { createVehicleSlots, VEHICLE_SANDRAIL, VEHICLE_PICKUP } from './vehicle-slots.js';
 import { HudUI, formatDistance } from './hud-ui.js';
 import { MapView } from './map-view.js';
+import { stepRouteProgress, ROUTE_EVENT } from './route-progress.js';
 
 const params = new URLSearchParams(location.search);
 const settings = loadSettings();
@@ -48,7 +49,10 @@ const status = (t) => { const el = $('loading-status'); if (el) el.textContent =
 async function main() {
   const env = await createEnvironment({ params, settings, Q, qName, status, fmt, SPAWN });
   const { renderer, gpu, gpuName, scene, camera, post, light, sky, su, nightSky, sun, hemi, sunDir, SUN_I, terrainData,
-    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows } = env;
+    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize: resizeViewport } = env;
+  resizeViewport();
+  addEventListener('resize', () => resizeViewport());
+  let renderFault = false, renderFaultReason = '';
   let timeOfDay = Number(params.get('tod') ?? settings.tod); // hours
   setSun(timeOfDay);
 
@@ -190,7 +194,7 @@ async function main() {
   const ACT = {
     camera: () => setSetting('camMode', (cameraCtrl.modeIndex + 1) % CAM_MODES.length),
     reset: () => flipUpright(),
-    hud: () => $('hud').classList.toggle('hidden'),
+    hud: () => document.body.classList.toggle('hud-hidden'),
     help: () => setSetting('showHelp', !settings.showHelp),
     shiftUp: () => shift(true), shiftDown: () => shift(false),
     assist: () => { setSetting('steerAssist', !car.steerAssist); toast(T(car.steerAssist ? 'toast.assist.on' : 'toast.assist.off')); },
@@ -434,13 +438,15 @@ async function main() {
     getCar: () => car, getBots: () => bots, getPens: () => pens,
     clearContacts: (i) => { prevContact[i] = null; },
     getTlog: () => tlog, exploration, menu,
-    resetCamera: () => cameraCtrl.reset(), toast, fmt,
+    resetCamera: () => cameraCtrl.reset(), onTeleport: () => resetRouteContinuity(), toast, fmt,
   });
   const teleport = (id) => debugTeleport.teleport(id, PLACES, placeXZ);
   let playTimeSec = 0;
   let parkingTargetId = null;
   let stableT = 0;
   let activeVehicleId = slots.current;
+  let routePrev = null, routePrevVehicle = null, routeDiscontinuity = true;
+  function resetRouteContinuity() { routePrev = null; routePrevVehicle = null; routeDiscontinuity = true; }
 
   const keyLabel = (id) => {
     const b = binds?.[id];
@@ -451,17 +457,23 @@ async function main() {
   const vehicleName = (id) => T(id === VEHICLE_PICKUP ? 'vehicle.pickup.name' : 'vehicle.sandrail.name');
   const yawOf = (c) => { const f = new THREE.Vector3(0, 0, 1).applyQuaternion(c.quat); return Math.atan2(f.x, f.z); };
 
-  const missionView = (m) => ({
-    id: m.id,
-    type: m.type,
-    status: missions.getStatus(m.id),
-    tracked: missions.trackedId === m.id,
-    title: T(m.titleKey) || m.title,
-    objective: T(m.objectiveKey) || m.objective,
-    landmark: m.landmark,
-    position: m.position,
-    distanceM: Math.hypot(car.pos.x - m.position.x, car.pos.z - m.position.z),
-  });
+  const missionView = (m) => {
+    const objective = missions.getObjective(m.id);
+    const objectivePoint = objective?.point || m.position;
+    return {
+      id: m.id,
+      type: m.type,
+      status: missions.getStatus(m.id),
+      tracked: missions.trackedId === m.id,
+      title: T(m.titleKey) || m.title,
+      objective: objective?.textKey ? (T(objective.textKey) || objective.text) : (objective?.text || T(m.objectiveKey) || m.objective),
+      objectiveKind: objective?.kind || 'onsite',
+      landmark: m.landmark,
+      position: m.position,
+      objectivePoint,
+      distanceM: Math.hypot(car.pos.x - objectivePoint.x, car.pos.z - objectivePoint.z),
+    };
+  };
   const visibleMissions = () => MISSION_DATA.filter((m) => missions.getStatus(m.id) !== MISSION_STATUS.HIDDEN).map(missionView);
 
   const ACTION_LABEL = {
@@ -507,6 +519,7 @@ async function main() {
     sfx.stopAll();
     slots.switchTo(id);
     activateVehicle(id);
+    resetRouteContinuity();
     exploration.markDiscontinuity();   // 切车不连线
     sfx.play('vehicle.switch');
     toast(fmt('已切换到{vehicle}', { vehicle: vehicleName(id) }));
@@ -523,6 +536,7 @@ async function main() {
     const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
     if (upY > 0.6 && Math.abs(car.speed) * 3.6 > 15) { toast(fmt('先减速到 15 km/h 以下再翻正车辆')); return; }
     cancelParking();
+    resetRouteContinuity();
     car.reset(car.pos.x, car.pos.z, yawOf(car));
     liftPens();
     exploration.markDiscontinuity();   // 翻正不连线
@@ -531,6 +545,7 @@ async function main() {
   }
   function recover() {
     cancelParking();
+    resetRouteContinuity();
     const pose = slots.getStable(slots.current);   // 不会送回北杆：北杆附近不记录稳定位置
     car.reset(pose.x, pose.z, pose.yaw || 0);
     liftPens();
@@ -640,7 +655,9 @@ async function main() {
     for (const m of MISSION_DATA) {
       const st = missions.getStatus(m.id);
       if (st === MISSION_STATUS.HIDDEN || st === MISSION_STATUS.COMPLETED) continue;
-      const p = m.interaction?.point;
+      const objective = missions.getObjective(m.id);
+      if (!objective || !objective.canInteract) continue;
+      const p = objective.point || m.interaction?.point;
       if (!p) continue;
       const d = Math.hypot(car.pos.x - p.x, car.pos.z - p.z);
       if (d < bestD) { bestD = d; best = m; }
@@ -775,6 +792,7 @@ async function main() {
       persistence.setActiveSlot(slot);
       persistence.applySnapshot(res.save);
       ensureCurrentVehicleAvailable();
+      resetRouteContinuity();
       sessionStarted = true;
       persistence.resumeAutosave();
       menu.toggle(false);
@@ -836,6 +854,26 @@ async function main() {
   // ---- 每帧系统更新 ----
   function updateSystems(dt) {
     playTimeSec += dt;
+    // 连续路线进度：物理更新后、发现与停车前，用相邻两帧线段判定圆区与方向门。
+    const routeCurr = { x: car.pos.x, z: car.pos.z };
+    const routeGrounded = car.wheels.some((w) => w.onGround);
+    for (const m of MISSION_DATA) {
+      if (!m.route) continue;
+      const status = missions.getStatus(m.id);
+      if (status === MISSION_STATUS.HIDDEN || status === MISSION_STATUS.COMPLETED) continue;
+      const res = stepRouteProgress({
+        route: m.route, state: missions.getRouteState(m.id), vehicleId: slots.current,
+        prev: routePrev, curr: routeCurr, dt,
+        discontinuity: routeDiscontinuity || routePrevVehicle !== slots.current,
+        grounded: routeGrounded,
+      });
+      if (res.changed) {
+        missions.setRouteState(m.id, res.state);
+        if (missions.trackedId === m.id && res.events.some((e) => e.type === ROUTE_EVENT.COMPLETED)) toast('路线阶段完成，前往现场收车');
+        saveNow();
+      }
+    }
+    routePrev = routeCurr; routePrevVehicle = slots.current; routeDiscontinuity = false;
     const slot = vehicles[slots.current];
     // 四驱：控制器推进过渡并把倍率交给物理层
     if (slot.drive) {
@@ -888,6 +926,7 @@ async function main() {
 
   const dayLight = () => (settings.night ? 0 : Math.min(1, sun.intensity / SUN_I));
   function frame() {
+    if (renderFault) return;
     const nowT = performance.now();
     const dt = Math.min((nowT - lastT) / 1000, 0.05);
     lastT = nowT;
@@ -1068,19 +1107,39 @@ async function main() {
     label.style.transform = `translate(${(tmpV.x * 0.5 + 0.5) * innerWidth}px, ${(-tmpV.y * 0.5 + 0.5) * innerHeight}px)`;
   }
 
-  addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
-    post.setSize(innerWidth, innerHeight);
-  });
-  // 渲染上下文丢失保护：浏览器/显卡驱动异常时停止声音并等待恢复，避免屏幕黑掉但引擎声继续响。
+  // 渲染故障：锁存故障态，停掉模拟、输入、音频与下一帧，不让任何系统继续覆盖最后有效状态。
+  function enterRenderFault(reason = '渲染设备异常') {
+    if (renderFault) return;
+    renderFault = true;
+    renderFaultReason = String(reason);
+    keyInput.clear();
+    cancelParking();
+    menu.toggle(false);
+    mapView.close();
+    audio.setPaused(true); for (const v of otherVoices) v.setPaused(true); sfx.setPaused(true);
+    const text = $('render-fault-text');
+    if (text) text.textContent = fmt('已暂停车辆、任务与保存，保留最后有效状态。原因：{reason}', { reason: renderFaultReason });
+    const overlay = $('render-fault');
+    overlay?.classList.add('open');
+    overlay?.setAttribute('aria-hidden', 'false');
+  }
+  addEventListener('glamis-render-fault', (e) => enterRenderFault(e.detail?.reason || '渲染设备丢失'));
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    audio.setPaused(true); for (const v of otherVoices) v.setPaused(true); sfx.setPaused(true);
-    const el = $('toast');
-    if (el) { el.textContent = fmt('画面渲染中断，正在等待显卡恢复…'); el.style.opacity = 1; }
+    enterRenderFault('WebGL 上下文丢失');
   }, false);
-  renderer.domElement.addEventListener('webglcontextrestored', () => { location.reload(); }, false);
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    const text = $('render-fault-text');
+    if (text) text.textContent = fmt('显卡驱动已恢复，可重新载入继续；若再次失败请使用低画质 WebGL2。');
+  }, false);
+  $('render-fault-retry')?.addEventListener('click', () => location.reload());
+  $('render-fault-low')?.addEventListener('click', () => {
+    const u = new URL(location.href);
+    u.searchParams.set('q', 'low');
+    u.searchParams.set('renderer', 'webgl');
+    u.searchParams.set('ss', '1');
+    location.href = u.toString();
+  });
   // test hooks
   window.__game = {
     teleport,                                   // 仅 ?debug 下可用；正常玩法没有传送入口
@@ -1093,7 +1152,10 @@ async function main() {
     switchVehicle, toggleDriveMode, toggleMap, recover, flipUpright, saveNow, completeMission,
     get activeSlot() { return persistence.activeSlot; }, get playTimeSec() { return playTimeSec; },
     get paused() { return worldPaused(); },
+    get renderFault() { return renderFault; }, get renderFaultReason() { return renderFaultReason; },
   };
+  // 初始化期间窗口可能已改变尺寸：首帧前再次同步相机、画布、后处理和像素预算。
+  resizeViewport();
   frame();
 }
 

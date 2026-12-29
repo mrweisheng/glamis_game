@@ -156,6 +156,21 @@
   #title .hint { margin-top: 10px; font-size: 12px; opacity: .55; letter-spacing: 1px; }
   @media (max-width: 640px) { .menu-bindgrid { grid-template-columns: 1fr 1fr; } .menu-bindhead { display: none; } .menu-bindlabel { grid-column: 1 / -1; } }
   @media (max-width: 640px) { .menu-keys { grid-template-columns: 1fr; } .menu-label { width: 100%; } #map-side { width: 100%; max-width: none; } }
+
+  /* 隐藏非必要 HUD 时保留停车交互、关键警告与现场记录 */
+  body.hud-hidden #hud, body.hud-hidden #mission-hud, body.hud-hidden #drive-hud, body.hud-hidden #radarwrap,
+  body.hud-hidden #help, body.hud-hidden #players, body.hud-hidden #topleft, body.hud-hidden #toast { opacity: 0; pointer-events: none; }
+  /* 渲染故障恢复层：WebGL 上下文丢失或 WebGPU 设备丢失时锁存世界并给出纯 DOM 恢复入口 */
+  #render-fault { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 24px;
+    background: radial-gradient(ellipse at 50% 40%, rgba(69,35,18,.96), rgba(12,7,4,.98)); color: #f5ead8; text-align: center; }
+  #render-fault.open { display: flex; }
+  .render-fault-panel { width: min(540px, 92vw); padding: 28px; border: 1px solid rgba(255,207,122,.35); border-radius: 14px; background: rgba(18,11,7,.88); }
+  .render-fault-panel h2 { margin: 0 0 12px; font-size: 28px; color: #ffcf7a; letter-spacing: 2px; }
+  .render-fault-panel p { margin: 0 0 20px; line-height: 1.7; opacity: .92; }
+  .render-fault-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .render-fault-actions button { font: inherit; font-weight: 700; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,207,122,.45);
+    border-radius: 10px; padding: 11px 22px; cursor: pointer; }
+  .render-fault-actions button:hover, .render-fault-actions button:focus-visible { background: rgba(255,207,122,.2); outline: 2px solid #ffcf7a; outline-offset: 2px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/webgpu": "./vendor/three.webgpu.js", "three/tsl": "./vendor/three.tsl.js", "three/addons/": "./vendor/addons/" } }
@@ -228,6 +243,17 @@
   <aside id="map-side"></aside>
 </div>
 <div id="menu"></div>
+
+<div id="render-fault" aria-hidden="true" role="alertdialog" aria-labelledby="render-fault-title">
+  <div class="render-fault-panel">
+    <h2 id="render-fault-title">画面渲染中断</h2>
+    <p id="render-fault-text">已暂停车辆、任务与保存，保留最后有效状态。</p>
+    <div class="render-fault-actions">
+      <button id="render-fault-retry" type="button">重新载入</button>
+      <button id="render-fault-low" type="button">低画质重试</button>
+    </div>
+  </div>
+</div>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

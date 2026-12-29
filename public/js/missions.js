@@ -4,6 +4,7 @@ import {
   MISSION_DATA, MISSION_BY_ID, MAIN_BATCH_REQUIREMENTS,
 } from './mission-data.js';
 import { MISSION_STATUS, MISSION_EVENT } from './mission-status.js';
+import { normalizeRouteState } from './route-progress.js';
 
 export { MISSION_STATUS, MISSION_EVENT } from './mission-status.js';
 export { MAIN_BATCH_RULES } from './mission-data.js';
@@ -38,7 +39,7 @@ export class MissionSystem {
     this.discoveredBy = {}; this.discoveredAt = {}; this.completedAt = {};
     this.unlockedVehicles = ['sandrail']; this.trackedId = null;
     this.worldChanges = new Set(); this.pendingRelatedDiscoveries = new Map();
-    this.relatedUnlockable = {};
+    this.relatedUnlockable = {}; this.routeProgress = {};
   }
 
   getMission(id) { return MISSION_BY_ID[id] || null; }
@@ -48,6 +49,58 @@ export class MissionSystem {
   getAvailableMainIds() { return MISSION_DATA.filter((m) => m.type === 'main' && this.getStatus(m.id) !== MISSION_STATUS.HIDDEN && this.getStatus(m.id) !== MISSION_STATUS.COMPLETED).map((m) => m.id); }
   getVisibleIds() { return MISSION_DATA.filter((m) => this.getStatus(m.id) !== MISSION_STATUS.HIDDEN).map((m) => m.id); }
   getTracked() { return this.trackedId ? this.getMission(this.trackedId) : null; }
+
+  _routePoint(step) {
+    const t = step?.targets?.[0];
+    if (!t) return null;
+    if (t.objectivePoint && Number.isFinite(t.objectivePoint.x) && Number.isFinite(t.objectivePoint.z)) return { x: t.objectivePoint.x, z: t.objectivePoint.z };
+    if (t.kind === 'circle' && t.center) return { x: t.center.x, z: t.center.z };
+    if (t.kind === 'gate' && t.a && t.b) return { x: (t.a.x + t.b.x) * 0.5, z: (t.a.z + t.b.z) * 0.5 };
+    return null;
+  }
+
+  getRouteState(id, route = null) {
+    const m = this.getMission(id);
+    const def = route || m?.route || null;
+    if (!m || !def) return null;
+    return normalizeRouteState(def, this.routeProgress[id] || null, { missionCompleted: this.isCompleted(id) });
+  }
+
+  setRouteState(id, state) {
+    const m = this.getMission(id);
+    if (!m || !state || typeof state !== 'object') return false;
+    this.routeProgress[id] = {
+      version: Number.isInteger(state.version) ? state.version : 0,
+      stepIndex: Number.isInteger(state.stepIndex) ? Math.max(0, state.stepIndex) : 0,
+      completed: state.completed === true,
+      ownerVehicleId: typeof state.ownerVehicleId === 'string' ? state.ownerVehicleId : null,
+    };
+    return true;
+  }
+
+  // HUD、地图和世界引导统一读取同一个当前目标；没有 route 的任务仍走原现场交互。
+  getObjective(id, route = null) {
+    const m = this.getMission(id);
+    if (!m) return null;
+    const status = this.getStatus(id);
+    const def = route || m.route || null;
+    if (def && Array.isArray(def.steps) && def.steps.length) {
+      const rs = this.getRouteState(id, def);
+      const step = rs && !rs.completed ? def.steps[rs.stepIndex] : null;
+      if (step) {
+        return {
+          text: step.objectiveText || '', textKey: null, point: this._routePoint(step),
+          kind: 'route', canInteract: false, stepIndex: rs.stepIndex, completed: false,
+        };
+      }
+    }
+    const completed = status === MISSION_STATUS.COMPLETED;
+    return {
+      text: m.objective || '', textKey: m.objectiveKey || null,
+      point: m.interaction?.point || m.position || null, kind: 'onsite',
+      canInteract: status !== MISSION_STATUS.HIDDEN && !completed, completed,
+    };
+  }
 
   isBatchOpen(batch) {
     if (batch === 1) return true;
@@ -146,6 +199,10 @@ export class MissionSystem {
     if (st === MISSION_STATUS.HIDDEN) return result(false, 'mission.hidden');
     if (st === MISSION_STATUS.COMPLETED) return result(false, 'mission.completed');
     if (m.type === 'main' && !this.isBatchOpen(m.batch)) return result(false, 'mission.batchLocked');
+    if (m.route && Array.isArray(m.route.steps) && m.route.steps.length) {
+      const routeState = this.getRouteState(id);
+      if (!routeState || !routeState.completed) return result(false, 'mission.routeIncomplete');
+    }
 
     this.status[id] = MISSION_STATUS.COMPLETED;
     this.completedAt[id] = payload.time ?? null;
@@ -189,6 +246,7 @@ export class MissionSystem {
       worldChanges: [...this.worldChanges],
       pendingRelatedDiscoveries: Object.fromEntries([...this.pendingRelatedDiscoveries].map(([k, v]) => [k, [...v]])),
       relatedUnlockable: clone(this.relatedUnlockable || {}),
+      routeProgress: clone(this.routeProgress || {}),
     };
   }
 
@@ -211,6 +269,12 @@ export class MissionSystem {
       this.pendingRelatedDiscoveries = new Map(Object.entries(snapshot.pendingRelatedDiscoveries).map(([k, v]) => [k, new Set(Array.isArray(v) ? v : [])]));
     } else this.pendingRelatedDiscoveries = new Map();
     this.relatedUnlockable = snapshot.relatedUnlockable && typeof snapshot.relatedUnlockable === 'object' ? clone(snapshot.relatedUnlockable) : {};
+    this.routeProgress = {};
+    if (snapshot.routeProgress && typeof snapshot.routeProgress === 'object') {
+      for (const [id, state] of Object.entries(snapshot.routeProgress)) {
+        if (this.getMission(id) && state && typeof state === 'object') this.routeProgress[id] = clone(state);
+      }
+    }
     const tracked = snapshot.trackedId;
     if (tracked && this.getMission(tracked) && this.getStatus(tracked) !== MISSION_STATUS.HIDDEN && this.getStatus(tracked) !== MISSION_STATUS.COMPLETED) {
       this.trackedId = tracked;

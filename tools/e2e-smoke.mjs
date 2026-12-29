@@ -137,6 +137,8 @@ async function main() {
       bushes: !!bushes && bushes.geometry.attributes.position.count > 1000,
       rocks: !!rocks && rocks.geometry.attributes.position.count > 1000,
       zoneMask: window.__game.terrain?.uniforms?.uZoneInfo?.value?.w === 1,
+      bots: window.__game.bots.length,
+      radarinfo: document.getElementById('radarinfo')?.textContent || '',
     });
   })()`);
   const s = JSON.parse(setup);
@@ -145,6 +147,7 @@ async function main() {
   if (s.props < 13 || !s.northPole) fail('世界任务物件未完整创建: ' + setup);
   if (s.gpuHidden !== true) fail('正常模式应隐藏调试 GPU 信息: ' + setup);
   if (!(s.landmarks > 10) || !s.bushes || !s.rocks || !s.zoneMask) fail('地标/植被/地表视觉分区未就绪: ' + setup);
+  if (s.bots === 0 && s.radarinfo.includes('0/0')) fail('单人无电脑车时不应显示 0/0 雷达提示: ' + setup);
 
   // 地图打开/暂停/缩放
   ab(['press', 'Tab']);
@@ -155,10 +158,21 @@ async function main() {
     hasRelief: !!window.__game.mapView._relief,
   })`));
   if (!map.open || !map.paused || !map.hasRelief) fail('地图打开/暂停/浮雕异常: ' + JSON.stringify(map));
+  const mapFocus = JSON.parse(evalJs(`JSON.stringify({
+    tag: document.activeElement?.tagName || '', key: document.activeElement?.dataset?.focusKey || '',
+    allButtons: window.__game.mapView.focusables.every((b) => b.tagName === 'BUTTON' && !!b.dataset.focusKey),
+  })`));
+  if (mapFocus.tag !== 'BUTTON' || mapFocus.key !== 'mission:M01' || !mapFocus.allButtons) fail('地图初始焦点未落在当前追踪任务的真实按钮: ' + JSON.stringify(mapFocus));
+  ab(['press', 'ArrowRight']);
+  await sleep(120);
+  const mapRight = JSON.parse(evalJs(`JSON.stringify({ tag: document.activeElement?.tagName || '', key: document.activeElement?.dataset?.focusKey || '' })`));
+  if (mapRight.tag !== 'BUTTON' || mapRight.key !== 'close') fail('地图右移应跳过全禁用车辆组并落到返回: ' + JSON.stringify(mapRight));
   const mapTime = JSON.parse(evalJs(`(() => { const g = window.__game; const before = g.settings.tod; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true })); return JSON.stringify({ before, after: g.settings.tod }); })()`));
   if (mapTime.before !== mapTime.after) fail('地图打开时未处理的 T 键不应透给驾驶动作: ' + JSON.stringify(mapTime));
   ab(['press', 'Escape']);
   await sleep(150);
+  const hudHide = JSON.parse(evalJs(`(() => { const send = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyH', bubbles: true })); send('keydown'); const on = document.body.classList.contains('hud-hidden'); send('keyup'); send('keydown'); const off = document.body.classList.contains('hud-hidden'); send('keyup'); return JSON.stringify({ on, off }); })()`));
+  if (!hudHide.on || hudHide.off) fail('隐藏 HUD 应覆盖兄弟节点并支持再次恢复: ' + JSON.stringify(hudHide));
 
   // M01 现场世界物件与停车交互：靠近任务点后应就绪，按 F 当场完成
   evalJs(`window.__game.car.reset(1038, -856, Math.PI); true`);
@@ -246,7 +260,16 @@ async function main() {
   await sleep(250);
   if (evalJs(`window.__game.titleScreen.isOpen()`)) fail('从标题页再次进入失败');
 
-  console.log('SMOKE PASS:', JSON.stringify({ title, map, nearMission, m01, cockpit, drove, driven, restored }));
+  // 渲染上下文丢失：必须锁存故障、停止主循环并显示纯 DOM 恢复层。
+  const faultStarted = JSON.parse(evalJs(`(() => { const gl = window.__game.renderer.getContext(); const ext = gl.getExtension('WEBGL_lose_context'); if (!ext) return JSON.stringify({ skipped: true }); ext.loseContext(); return JSON.stringify({ skipped: false }); })()`));
+  let fault = null;
+  if (!faultStarted.skipped) {
+    await sleep(500);
+    fault = JSON.parse(evalJs(`JSON.stringify({ active: window.__game.renderFault, overlay: document.getElementById('render-fault')?.classList.contains('open'), aria: document.getElementById('render-fault')?.getAttribute('aria-hidden'), text: document.getElementById('render-fault-text')?.textContent || '' })`));
+    if (!fault.active || !fault.overlay || fault.aria !== 'false') fail('渲染故障未锁存或恢复层未显示: ' + JSON.stringify(fault));
+  }
+
+  console.log('SMOKE PASS:', JSON.stringify({ title, map, nearMission, m01, cockpit, drove, driven, restored, fault }));
 }
 
 try {

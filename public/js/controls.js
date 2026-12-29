@@ -14,7 +14,7 @@ export const ACTIONS = [
   { id: 'shiftUp', label: '升挡', group: '驾驶' },
   { id: 'shiftDown', label: '降挡', group: '驾驶' },
   { id: 'driveMode', label: '切换四驱 4H / 4L', group: '驾驶' },
-  { id: 'interact', label: '交互 / 按住', group: '其他' },
+  { id: 'interact', label: '交互', group: '其他' },
   { id: 'map', label: '探索地图', group: '其他' },
   { id: 'camera', label: '切换视角', group: '其他' },
   { id: 'reset', label: '翻正车身', group: '其他' },
@@ -73,15 +73,34 @@ export function loadBindings() {
 export function saveBindings(b) { try { localStorage.setItem(KEY, JSON.stringify(b)); } catch { /* private mode */ } }
 export function resetBindings(b) { const d = clone(DEFAULT_BINDINGS); for (const id of Object.keys(d)) b[id] = d[id]; saveBindings(b); }
 
-// 把一个按键放进某个槽位；其他动作上相同的按键会被释放
+// 把一个按键放进某个槽位。冲突时优先交换双方按键；若会抹掉其他动作的最后一键则拒绝。
 export function assign(b, id, slot, code) {
-  let moved = null;
-  if (code) for (const [other, v] of Object.entries(b)) {
-    v.keys.forEach((c, i) => { if (c === code && !(other === id && i === slot)) { v.keys[i] = null; moved = other; } });
+  if (!b || !b[id]) return { ok: false, conflict: null, moved: null, swapped: false, reason: 'unknownAction' };
+  const old = b[id].keys[slot] || null;
+  const conflicts = code
+    ? Object.entries(b).filter(([other, v]) => other !== id && v.keys.includes(code))
+    : [];
+  if (conflicts.length) {
+    const emptyAfter = conflicts.filter(([, v]) => v.keys.every((k) => !k || k === code)).length;
+    if (!old && emptyAfter > 0) {
+      return { ok: false, conflict: conflicts[0][0], moved: null, swapped: false, reason: 'lastKey' };
+    }
+    if (emptyAfter > 1) {
+      return { ok: false, conflict: conflicts[1][0], moved: null, swapped: false, reason: 'lastKey' };
+    }
   }
-  b[id].keys[slot] = code;
+  let swapped = false;
+  for (const [other, v] of conflicts) {
+    const remaining = v.keys.map((k) => (k === code ? null : k));
+    if (!remaining.some(Boolean) && old && !swapped) {
+      remaining[0] = old;
+      swapped = true;
+    }
+    b[other].keys = remaining;
+  }
+  b[id].keys[slot] = code || null;
   saveBindings(b);
-  return moved; // 失去这个按键的动作（如果有）
+  return { ok: true, conflict: conflicts[0]?.[0] || null, moved: conflicts[0]?.[0] || null, swapped };
 }
 
 export function actionForKey(b, code) {

@@ -107,7 +107,7 @@ const ZH = {
   "act.help": '隐藏帮助',
   "act.name": '车手名字',
   "act.driveMode": '切换四驱 4H / 4L',
-  "act.interact": '交互 / 按住',
+  "act.interact": '交互',
   "act.map": '探索地图',
   "act.shift": '降挡 / 升挡',
   "key.space": '空格',

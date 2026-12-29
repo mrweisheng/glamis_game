@@ -48,6 +48,7 @@ export class ExplorationMap {
     this.nodeHistory = {};
     this.lastSample = null;
     this.discontinuity = true;
+    this.version = 0;
     if (initial) this.load(initial);
   }
 
@@ -93,6 +94,7 @@ export class ExplorationMap {
         if (!this.bitmap[idx]) { this.bitmap[idx] = 1; revealed++; }
       }
     }
+    if (revealed > 0) this.version = (this.version || 0) + 1;
     return revealed;
   }
 
@@ -120,6 +122,7 @@ export class ExplorationMap {
         if (!this.bitmap[idx]) { this.bitmap[idx] = 1; revealed++; }
       }
     }
+    if (revealed > 0) this.version = (this.version || 0) + 1;
     return revealed;
   }
 
@@ -203,6 +206,7 @@ export class ExplorationMap {
     this.nodeHistory = {};
     this.lastSample = null;
     this.discontinuity = true;
+    this.version = (this.version || 0) + 1;
     if (snapshot.worldSize && snapshot.worldSize !== EXPLORATION.worldSize) return this;
     if (snapshot.cellSize && snapshot.cellSize !== CELL) return this;
     let bytes = null;

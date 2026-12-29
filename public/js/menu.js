@@ -466,13 +466,24 @@ export class Menu {
   _stopCapture() { if (this.capture) { this.capture = null; this._refreshBinds(); } }
 
   _finish(code) {
-    const { id, slot } = this.capture;
+    if (!this.capture) return;
+    const { id, slot, btn } = this.capture;
+    const result = assign(this.bindings, id, slot, code);
+    const label = (x) => ACTIONS.find(a => a.id === x)?.label;
+    if (!result.ok) {
+      const other = label(result.conflict) || result.conflict || fmt('其他动作');
+      this._status = fmt('{name} 是“{other}”的最后按键；请先给它绑定备用键，或按 Esc 取消。', { name: code ? keyName(code) : '-', other });
+      if (this.status) this.status.textContent = this._status;
+      if (btn) btn.textContent = fmt('请按键…');
+      return;
+    }
     this.capture = null;
-    const moved = assign(this.bindings, id, slot, code);
     this._refreshBinds();
     const name = code ? keyName(code) : null;
-    const label = (x) => ACTIONS.find(a => a.id === x)?.label;
-    this._status = !code ? fmt('已清除。') : moved && moved !== id ? fmt('{name} 现在用于“{action}”（已从“{other}”移除）。', { name, action: label(id), other: label(moved) }) : fmt('已为“{action}”绑定 {name}。', { name, action: label(id) });
+    if (!code) this._status = fmt('已清除。');
+    else if (result.moved && result.swapped) this._status = fmt('已为“{action}”绑定 {name}，并将 {other} 的原按键交换到它的空位。', { name, action: label(id), other: label(result.moved) });
+    else if (result.moved) this._status = fmt('{name} 已从“{other}”移至“{action}”。', { name, action: label(id), other: label(result.moved) });
+    else this._status = fmt('已为“{action}”绑定 {name}。', { name, action: label(id) });
     if (this.status) this.status.textContent = this._status;
     this.onBindings?.();
   }

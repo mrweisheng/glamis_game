@@ -54,6 +54,7 @@ export class MapView {
     this.root.classList.add('open');
     this.focusIndex = 0;
     this.groupIndex = 0;
+    this._focusKey = null;
     this._needCenter = true;
     this.render();
   }
@@ -62,6 +63,7 @@ export class MapView {
     if (!this.isOpenFlag) return;
     this.isOpenFlag = false;
     this.root.classList.remove('open');
+    this._focusKey = null;
     this._sound('back');
   }
 
@@ -153,8 +155,11 @@ export class MapView {
   // ---------- 侧栏 ----------
   _buildSide(state) {
     const side = this.side;
+    const previousKey = this._focusKey;
     side.innerHTML = '';
     side.append(el('h2', '', fmt('地图')));
+    this.focusables = [];
+    this.groups = [];
 
     const tracked = state.missions.find((m) => m.tracked) || null;
     side.append(el('h3', '', fmt('当前任务')));
@@ -174,37 +179,50 @@ export class MapView {
       { key: 'optional', title: fmt('可选'), items: state.missions.filter((m) => m.type === 'optional' && m.status !== MISSION_STATUS.COMPLETED) },
       { key: 'done', title: fmt('已完成'), items: state.missions.filter((m) => m.status === MISSION_STATUS.COMPLETED) },
     ];
-    this.groups = [];
     for (const group of groups) {
       side.append(el('h3', '', group.title));
       if (!group.items.length) {
-        side.append(el('div', 'menu-note', group.key === 'done' ? fmt('还没有已完成的任务') : fmt('尚未发现新的可选任务')));
+        const empty = group.key === 'main'
+          ? fmt('当前没有可追踪的主线任务')
+          : group.key === 'optional'
+            ? fmt('尚未发现新的可选任务')
+            : fmt('还没有已完成的任务');
+        side.append(el('div', 'menu-note', empty));
         continue;
       }
-      const start = this.groups.length ? this.groups[this.groups.length - 1].end : 0;
+      const start = this.focusables.length;
       const buttons = [];
       for (const m of group.items) {
         const b = el('button', 'map-item');
         b.type = 'button';
+        b.dataset.focusKey = `mission:${m.id}`;
         b.append(el('strong', '', m.title));
         b.append(el('small', '', m.tracked ? fmt('当前追踪') : (m.status === MISSION_STATUS.COMPLETED ? fmt('已完成') : fmt('可追踪'))));
         if (m.landmark) b.append(el('small', '', fmt('地标：{name}', { name: m.landmark })));
         if (m.status !== MISSION_STATUS.COMPLETED) {
-          b.onclick = () => { state.onTrack?.(m.id); const next = this.getState(); if (next) { this._buildSide(next); this._draw(next); } };
+          b.onclick = () => {
+            this._focusKey = `mission:${m.id}`;
+            state.onTrack?.(m.id);
+            const next = this.getState();
+            if (next) { this._buildSide(next); this._draw(next); }
+          };
         } else {
           b.disabled = true;
         }
         side.append(b);
         buttons.push(b);
+        this.focusables.push(b);
       }
-      this.groups.push({ key: group.key, start, end: start + buttons.length, buttons });
+      this.groups.push({ key: group.key, start, end: this.focusables.length, buttons });
     }
 
     side.append(el('h3', '', fmt('车辆')));
+    const vStart = this.focusables.length;
     const vehicleButtons = [];
     for (const v of state.vehicles) {
       const b = el('button', 'map-item');
       b.type = 'button';
+      b.dataset.focusKey = `vehicle:${v.id}`;
       b.append(el('strong', '', v.name));
       b.append(el('small', '', v.current ? fmt('当前车辆') : (v.unlocked ? fmt('切换车辆') : fmt('皮卡未解锁'))));
       if (v.driveMode) b.append(el('small', '', v.driveMode));
@@ -218,29 +236,47 @@ export class MapView {
       }
       side.append(b);
       vehicleButtons.push(b);
+      this.focusables.push(b);
     }
-    const vStart = this.groups.length ? this.groups[this.groups.length - 1].end : 0;
-    this.groups.push({ key: 'vehicles', start: vStart, end: vStart + vehicleButtons.length, buttons: vehicleButtons });
+    this.groups.push({ key: 'vehicles', start: vStart, end: this.focusables.length, buttons: vehicleButtons });
 
     const closeBtn = el('button', 'map-item', fmt('返回'));
     closeBtn.type = 'button';
+    closeBtn.dataset.focusKey = 'close';
     closeBtn.onclick = () => { state.onClose?.(); this.close(); };
     side.append(closeBtn);
-    const cStart = this.groups.length ? this.groups[this.groups.length - 1].end : 0;
+    const cStart = this.focusables.length;
+    this.focusables.push(closeBtn);
     this.groups.push({ key: 'close', start: cStart, end: cStart + 1, buttons: [closeBtn] });
 
-    this.focusables = [...side.querySelectorAll('.map-item')];
+    if (previousKey) this._focusKey = previousKey;
+    if (!this._focusKey && tracked) this._focusKey = `mission:${tracked.id}`;
     this._applyFocus();
     side.append(el('div', 'menu-note', fmt('滚轮缩放 · 拖动平移 · 方向键移动焦点 · Enter 追踪或切车 · Esc 返回')));
   }
 
   _applyFocus() {
     if (!this.focusables || !this.focusables.length) return;
-    const idx = Math.max(0, Math.min(this.focusables.length - 1, this.focusIndex));
+    let idx = Math.max(0, Math.min(this.focusables.length - 1, this.focusIndex));
+    if (this._focusKey) {
+      const byKey = this.focusables.findIndex((b) => b.dataset.focusKey === this._focusKey);
+      if (byKey >= 0) idx = byKey;
+    }
+    if (this.focusables[idx]?.disabled) {
+      const next = this.focusables.findIndex((b, i) => i >= idx && !b.disabled);
+      const first = this.focusables.findIndex((b) => !b.disabled);
+      idx = next >= 0 ? next : (first >= 0 ? first : idx);
+    }
     this.focusIndex = idx;
-    this.focusables.forEach((b, i) => b.classList.toggle('focus', i === idx));
     const target = this.focusables[idx];
+    this.focusables.forEach((b, i) => b.classList.toggle('focus', i === idx));
+    this._focusKey = target?.dataset?.focusKey || null;
+    const gIdx = this.groups.findIndex((g) => idx >= g.start && idx < g.end);
+    if (gIdx >= 0) this.groupIndex = gIdx;
     if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest' });
+    if (target && typeof target.focus === 'function') {
+      try { target.focus({ preventScroll: true }); } catch { target.focus(); }
+    }
   }
 
   _move(delta) {
@@ -258,12 +294,17 @@ export class MapView {
   _moveGroup(delta) {
     if (!this.groups || !this.groups.length) return;
     const n = this.groups.length;
-    this.groupIndex = (this.groupIndex + delta + n) % n;
-    const group = this.groups[this.groupIndex];
-    const firstEnabled = group.buttons.findIndex((b) => !b.disabled);
-    this.focusIndex = group.start + Math.max(0, firstEnabled);
-    this._applyFocus();
-    this._sound('move');
+    for (let i = 0; i < n; i++) {
+      this.groupIndex = (this.groupIndex + delta + n) % n;
+      const group = this.groups[this.groupIndex];
+      const firstEnabled = group.buttons.findIndex((b) => !b.disabled);
+      if (firstEnabled < 0) continue;
+      this.focusIndex = group.start + firstEnabled;
+      this._focusKey = group.buttons[firstEnabled].dataset.focusKey || null;
+      this._applyFocus();
+      this._sound('move');
+      return;
+    }
   }
 
   _activate() {
@@ -291,6 +332,8 @@ export class MapView {
   // ---------- 画布 ----------
   _drawFog(exploration) {
     const n = exploration.gridSize;
+    const version = Number.isFinite(exploration.version) ? exploration.version : null;
+    if (this._fog && this._fog.width === n && this._fogExploration === exploration && version !== null && this._fogVersion === version) return this._fog;
     if (!this._fog || this._fog.width !== n) {
       this._fog = document.createElement('canvas');
       this._fog.width = n; this._fog.height = n;
@@ -306,6 +349,8 @@ export class MapView {
       img.data[o + 3] = explored ? 0 : 200;
     }
     ctx.putImageData(img, 0, 0);
+    this._fogExploration = exploration;
+    this._fogVersion = version;
     return this._fog;
   }
 
@@ -399,9 +444,10 @@ export class MapView {
     // 任务标记与标签
     const clip = { ox, oy, size };
     for (const m of state.missions) {
-      if (!m.position) continue;
+      const marker = m.objectivePoint || m.position;
+      if (!marker) continue;
       const done = m.status === MISSION_STATUS.COMPLETED;
-      const x = toX(m.position.x), y = toY(m.position.z);
+      const x = toX(marker.x), y = toY(marker.z);
       if (x < ox - 20 || x > ox + size + 20 || y < oy - 20 || y > oy + size + 20) continue;
       ctx.beginPath();
       ctx.arc(x, y, m.tracked ? 6.5 : 4.5, 0, Math.PI * 2);
@@ -423,7 +469,7 @@ export class MapView {
 
     // 已探索到的真实地标名称（未探索区域不泄露）
     if (this.terrainData) {
-      const missionPts = state.missions.map((m) => m.position).filter(Boolean);
+      const missionPts = state.missions.flatMap((m) => [m.position, m.objectivePoint]).filter(Boolean);
       for (const pl of PLACES) {
         if (pl.id === 'start') continue;
         const p = placeXZ(pl, this.terrainData.meta);

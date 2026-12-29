@@ -55,16 +55,30 @@ test('控制：旧存档中的 teleport 与手柄字段被清理，新动作可�
   assert.equal(actionForKey(b, 'KeyF'), null);
 });
 
-test('控制：分配新按键会释放其他动作上的同一输入', () => {
+test('控制：冲突时交换按键，不抹去其他动作的最后一键', () => {
   withStorage({});
   const b = loadBindings();
-  const moved = assign(b, 'interact', 0, 'KeyC');
-  assert.equal(moved, 'camera');
+  const result = assign(b, 'interact', 0, 'KeyC');
+  assert.equal(result.ok, true);
+  assert.equal(result.moved, 'camera');
+  assert.equal(result.swapped, true);
   assert.equal(b.interact.keys[0], 'KeyC');
-  assert.equal(b.camera.keys[0], null);
+  assert.deepEqual(b.camera.keys, ['KeyF', null], '镜头动作应拿到被替换的 F，而不是变成无键可用');
+  assert.equal(b.interact.keys[1], null);
   const saved = JSON.parse(globalThis.localStorage.getItem('glamis-bindings-v1'));
-  assert.equal(saved.interact.keys[0], 'KeyC');
-  assert.equal(saved.camera.keys[0], null);
+  assert.equal(saved.camera.keys[0], 'KeyF');
+});
+
+test('控制：目标槽为空且会夺走其他动作唯一按键时拒绝并保持原绑定', () => {
+  withStorage({});
+  const b = loadBindings();
+  const result = assign(b, 'interact', 1, 'KeyC');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'lastKey');
+  assert.equal(result.conflict, 'camera');
+  assert.deepEqual(b.camera.keys, ['KeyC', null]);
+  assert.deepEqual(b.interact.keys, ['KeyF', null]);
+  assert.equal(globalThis.localStorage.getItem('glamis-bindings-v1'), null);
 });
 
 test('控制：键名可读并显示为中文', () => {

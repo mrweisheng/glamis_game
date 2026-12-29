@@ -14,6 +14,7 @@ import { makeNightSky, MOON_DIR } from './night-sky.js';
 import { setLookDaylight, setLookBackend } from './gltf-sandrail.js';
 import { LAYER_ARMS, LAYER_MIRROR } from './cockpit-live.js';
 import { buildVisualZoneMask } from './visual-zones.js';
+import { resolveRenderPixelRatio } from './game-config.js';
 
 export async function createEnvironment({ params, settings, Q, qName, status, fmt, SPAWN }) {
   // ---------- 渲染器 ----------
@@ -31,6 +32,12 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
       setLookBackend(gpu.car.convertCarLooks);
       const info = renderer.backend.adapter?.info || {};
       gpuName = 'WebGPU · ' + (info.description || `${info.vendor || ''} ${info.architecture || ''}`.trim() || 'GPU');
+      const device = renderer.backend?.device;
+      if (device && typeof device.lost?.then === 'function') {
+        device.lost.then((lost) => {
+          window.dispatchEvent(new CustomEvent('glamis-render-fault', { detail: { reason: 'WebGPU 设备丢失：' + (lost?.message || '未知原因') } }));
+        }).catch(() => { /* ignore */ });
+      }
     } catch (e) {
       console.warn('WebGPU unavailable, using WebGL2:', e);
       try { renderer?.dispose(); } catch { /* ignore */ }
@@ -38,7 +45,11 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
     }
   }
   if (!renderer) renderer = new THREE.WebGLRenderer({ antialias: Q.msaa, powerPreference: 'high-performance', reversedDepthBuffer: params.get('rd') !== '0', preserveDrawingBuffer: params.has('shot') });
-  renderer.setPixelRatio(Q.pixelRatio * (Number(params.get('ss')) || settings.renderScale));
+  const requestedRenderScale = params.has('ss') ? Number(params.get('ss')) : settings.renderScale;
+  const pixelRatioFor = (w = window.innerWidth, h = window.innerHeight) => resolveRenderPixelRatio({
+    width: w, height: h, basePixelRatio: Q.pixelRatio, requestedScale: requestedRenderScale, pixelBudget: Q.pixelBudget, maxPixelRatio: 2,
+  });
+  renderer.setPixelRatio(pixelRatioFor());
   renderer.setSize(window.innerWidth, window.innerHeight);
   // ACES 0.53 是沙地与天空调色基线；?tm=neutral|agx&exp=x 可试其他色调映射
   const TM = { neutral: [THREE.NeutralToneMapping, 0.8], agx: [THREE.AgXToneMapping, 0.9] }[params.get('tm')] || [THREE.ACESFilmicToneMapping, 0.45];
@@ -253,9 +264,19 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
     }
   }
   applyShadows(settings.shadows);
+  function resize(w = window.innerWidth, h = window.innerHeight) {
+    const width = Math.max(1, Number.isFinite(w) && w > 0 ? w : window.innerWidth);
+    const height = Math.max(1, Number.isFinite(h) && h > 0 ? h : window.innerHeight);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatioFor(width, height));
+    renderer.setSize(width, height);
+    post.setSize(width, height);
+  }
+  resize();
 
   return {
     renderer, gpu, gpuName, scene, camera, post, light, sky, su, nightSky, sun, hemi, sunDir, SUN_I, terrainData,
-    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows,
+    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize,
   };
 }
