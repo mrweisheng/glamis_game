@@ -472,6 +472,11 @@ async function main() {
     return m.recordTextByBranch?.[branchId] || m.recordText || T(m.objectiveKey) || m.objective || fmt('既有记录');
   };
 
+  const landmarkLabel = (m) => ({
+    M01: '奥兹莫比尔丘', M02: '菲勒坑', M03: '北杆', M04: '狗腿弯旧道', M05: '布劳利滑沙坡', M06: '奥斯本观景台',
+    O01: '旧路基', O02: '砾石浅沟', O03: '格拉米斯平地', O04: '壁虎环路', O05: '蜥蜴丘', O06: '中国墙', O07: '大墙',
+  })[m.id] || m.landmark || '';
+
   const missionView = (m) => {
     const objective = missions.getObjective(m.id);
     const objectivePoint = objective?.point || m.position;
@@ -483,7 +488,7 @@ async function main() {
       title: T(m.titleKey) || m.title,
       objective: objective?.textKey ? (T(objective.textKey) || objective.text) : (objective?.text || T(m.objectiveKey) || m.objective),
       objectiveKind: objective?.kind || 'onsite',
-      landmark: m.landmark,
+      landmark: landmarkLabel(m),
       position: m.position,
       objectivePoint,
       recordText: recordTextFor(m),
@@ -886,6 +891,7 @@ async function main() {
   // ---- 菜单用的游戏接口 ----
   const gameApi = {
     onSound: (kind) => sfx.play('ui.' + kind),
+    isTitleOpen: () => !!titleScreen?.isOpen(),
     openMap: () => toggleMap(true),
     recover,
     quitToTitle: () => { cancelParking(); saveNow(); persistence.autoSaver.stop(); sessionStarted = false; menu.toggle(false); mapView.close(); keyInput.clear(); viewDirty = true; titleScreen.show(); },

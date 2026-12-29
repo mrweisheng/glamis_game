@@ -59,11 +59,13 @@ export function createTitleScreen({ root, getState, getSummary, onContinue, onSa
   // Enter / Space 在标题页直接开始游戏；截获后不再传给驾驶输入。
   addEventListener('keydown', (e) => {
     if (!open) return;
-    if (e.code === 'Enter' || e.code === 'Space') {
-      e.preventDefault();
-      e.stopPropagation();
-      primaryAction();
-    }
+    if (e.code !== 'Enter' && e.code !== 'Space') return;
+    // 焦点在原生按钮上时让浏览器自己触发 click，避免“焦点在存档槽却误开始游戏”。
+    const active = document.activeElement;
+    if (active && ['BUTTON', 'A', 'INPUT'].includes(active.tagName) && root.contains(active)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    primaryAction();
   }, true);
 
   return { show, hide, refreshSummary, isOpen: () => open };

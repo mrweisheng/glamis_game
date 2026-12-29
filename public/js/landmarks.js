@@ -526,11 +526,25 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     const rx = fz, rz = -fx;
     const sx = spawn.x + fx * 24 + rx * 9, sz = spawn.z + fz * 24 + rz * 9;
     const g = new THREE.Group();
-    const each = [
-      ['OLDSMOBILE HILL · 120 米 →', 2.72, '#ff9a4a'],
-      ['北杆 NORTH POLE · 535 米 ↖', 2.16, '#ffcf7a'],
-      ['FILLER’S HOLE · 1.6 公里 ←', 1.60, '#ffcf7a'],
+    const signYaw = spawnYaw + Math.PI + 0.18;
+    const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    const entries = [
+      ['M01', '奥兹莫比尔丘', '#ff9a4a'],
+      ['M03', '北杆', '#ffcf7a'],
+      ['M02', '菲勒坑', '#ffcf7a'],
     ];
+    const each = entries.map(([id, name, accent], i) => {
+      const m = MISSION_DATA.find((x) => x.id === id);
+      const target = m?.interaction?.point || m?.position || spawn;
+      const dx = target.x - sx, dz = target.z - sz;
+      const localX = dx * Math.cos(signYaw) - dz * Math.sin(signYaw);
+      const localZ = dx * Math.sin(signYaw) + dz * Math.cos(signYaw);
+      const angle = Math.atan2(localX, -localZ);
+      const arrow = arrows[((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8];
+      const dist = Math.hypot(dx, dz);
+      const distText = dist >= 1000 ? `${(dist / 1000).toFixed(1)} 公里` : `${Math.round(dist)} 米`;
+      return [`${name} · ${distText} ${arrow}`, 2.72 - i * 0.56, accent];
+    });
     for (const [label, y, accent] of each) {
       const mat = new THREE.MeshStandardMaterial({ map: makeBoardTexture(label, accent), roughness: 0.85 });
       const board = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.45, 0.06), [mats.wood, mats.wood, mats.wood, mats.wood, mat, mats.wood]);
@@ -539,7 +553,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 7), mats.wood);
     post.position.y = 1.65; post.castShadow = true; g.add(post);
     // 牌面 +Z 朝向车辆出生位置
-    addGroup(g, sx, sz, spawnYaw + Math.PI + 0.18);
+    addGroup(g, sx, sz, signYaw);
   }
 
   // Oldsmobile Hill：格拉米斯最具人气的聚会坡

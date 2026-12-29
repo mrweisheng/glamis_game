@@ -119,6 +119,7 @@ export class Menu {
     this._pending = null;
     this._dialog = null;
     this._recordId = null;
+    this._fromTitle = false;
     this._status = '';
     addEventListener('keydown', (e) => this._onKey(e), true);
   }
@@ -133,10 +134,13 @@ export class Menu {
     const head = el('div', 'menu-head');
     head.append(el('div', 'menu-title', '格拉米斯'));
     head.append(el('div', 'menu-crumb', this.page === 'root' ? fmt('暂停菜单') : this._pageTitle(this.page)));
-    const close = el('button', 'menu-close', fmt('继续'));
-    close.type = 'button';
-    close.onclick = () => { this._sound('back'); this._closeDialog(true); this.toggle(false); };
-    head.append(close);
+    // 根页只保留列表里的“继续”一个主操作；从标题进入子页时，右上角按钮回标题。
+    if (this.page !== 'root') {
+      const close = el('button', 'menu-close', this._fromTitle ? fmt('返回标题') : fmt('继续'));
+      close.type = 'button';
+      close.onclick = () => { this._sound('back'); this._closeDialog(true); this.toggle(false); };
+      head.append(close);
+    }
     panel.append(head);
 
     const page = el('div', 'menu-page show');
@@ -160,6 +164,7 @@ export class Menu {
   }
 
   _goto(page) {
+    if (page === 'root' && this._fromTitle) { this.toggle(false); return; }
     this.page = page;
     this.focusIndex = 0;
     this._pending = null;
@@ -211,6 +216,7 @@ export class Menu {
 
   // 从标题页或主程序直接打开指定菜单页
   openPage(page = 'root') {
+    this._fromTitle = !!this.api?.isTitleOpen?.();
     this.toggle(true);
     if (page !== 'root') this._goto(page);
   }
@@ -225,7 +231,7 @@ export class Menu {
     else if (page === 'settings') { for (const it of SETTINGS_PAGE_ITEMS) box.append(this.item(it)); }
     else if (page === 'help') box.append(this._helpPage());
     if (page !== 'root') {
-      const back = el('button', 'menu-opt', fmt('返回'));
+      const back = el('button', 'menu-opt', this._fromTitle ? fmt('返回标题') : fmt('返回'));
       back.type = 'button';
       back.onclick = () => this._goto('root');
       const row = el('div', 'menu-actions');
@@ -252,6 +258,7 @@ export class Menu {
     const list = el('div', 'menu-list');
     const api = this.api;
     const add = (label, sub, fn, opts) => list.append(this._listButton(label, sub, fn, opts));
+
     add(fmt('继续'), null, () => this.toggle(false));
     add(fmt('地图'), fmt('地图打开时世界已暂停'), () => { this.toggle(false); api.openMap?.(); });
     add(fmt('任务/记录'), null, () => this._goto('missions'));
@@ -490,7 +497,8 @@ export class Menu {
       importBtn.type = 'button';
       importBtn.onclick = () => importInput.click();
       row.append(importInput);
-      ctl.append(newBtn, loadBtn, resetBtn, exportBtn, importBtn);
+      if (s.ok && !s.empty) ctl.append(loadBtn, exportBtn, importBtn, newBtn, resetBtn);
+      else ctl.append(newBtn, importBtn, loadBtn, resetBtn, exportBtn);
       row.append(ctl);
       box.append(row);
     }
@@ -779,7 +787,7 @@ export class Menu {
     const next = force ?? !this.open;
     if (next === this.open) return this.open;
     this.open = next;
-    if (!this.open) { this._stopCapture(); this._clearPending(); this._dialog = null; }
+    if (!this.open) { this._fromTitle = false; this._stopCapture(); this._clearPending(); this._dialog = null; }
     this.root.classList.toggle('open', this.open);
     if (this.open) {
       this.page = 'root';

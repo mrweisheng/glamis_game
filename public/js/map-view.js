@@ -25,6 +25,7 @@ export class MapView {
     this.canvas = options.canvas || document.getElementById('map-canvas');
     this.side = options.side || document.getElementById('map-side');
     this.legend = options.legend || document.getElementById('map-legend');
+    this.focusHint = options.focusHint || document.getElementById('map-focus-hint');
     this.terrainData = options.terrainData || null;
     this.getState = typeof options.getState === 'function' ? options.getState : () => null;
     this.onSound = typeof options.onSound === 'function' ? options.onSound : null;
@@ -42,8 +43,12 @@ export class MapView {
     this.view = null;
     this._recordId = null;
     this.focusArea = 'side';
+    this._detailTiles = new Map();
+    this._detailPending = new Set();
+    this._detailTimer = 0;
+    this._reliefRange = null;
     this._bindCanvas();
-    this.side?.addEventListener('pointerdown', () => { this.focusArea = 'side'; });
+    this.side?.addEventListener('pointerdown', () => { this.focusArea = 'side'; this._syncFocusVisual(); });
   }
 
   isOpen() { return this.isOpenFlag; }
@@ -60,14 +65,20 @@ export class MapView {
     this._focusKey = null;
     this._recordId = null;
     this.focusArea = 'side';
+    this._detailPending.clear();
     this._needCenter = true;
     this.render();
+    this._syncFocusVisual();
   }
 
   close() {
     if (!this.isOpenFlag) return;
     this.isOpenFlag = false;
     this.root.classList.remove('open');
+    this.focusArea = 'side';
+    this._syncFocusVisual();
+    this._detailPending.clear();
+    if (this._detailTimer) { clearTimeout(this._detailTimer); this._detailTimer = 0; }
     this._focusKey = null;
     this._sound('back');
   }
@@ -85,6 +96,7 @@ export class MapView {
     cv.addEventListener('pointerdown', (e) => {
       if (!this.isOpenFlag) return;
       this.focusArea = 'canvas';
+      this._syncFocusVisual();
       this.dragging = true;
       this._last = [e.clientX, e.clientY];
       cv.classList.add('dragging');
@@ -180,17 +192,11 @@ export class MapView {
     this.groups = [];
 
     const tracked = state.missions.find((m) => m.tracked) || null;
-    side.append(el('h3', '', fmt('当前任务')));
-    if (tracked) {
-      const card = el('div', 'map-item tracked');
-      card.append(el('strong', '', tracked.title));
-      card.append(el('small', '', tracked.objective));
-      if (Number.isFinite(tracked.distanceM)) card.append(el('small', '', fmt('距离 {d}', { d: state.formatDistance(tracked.distanceM) })));
-      side.append(card);
-    } else {
-      side.append(el('div', 'map-item', fmt('无追踪任务')));
-      side.append(el('div', 'menu-note', fmt('打开地图或任务页选择一条主线任务。')));
-    }
+    const summary = el('div', 'map-summary',
+      tracked
+        ? `${fmt('当前追踪：{title}', { title: tracked.title })}${Number.isFinite(tracked.distanceM) ? ` · ${state.formatDistance(tracked.distanceM)}` : ''}`
+        : fmt('未选择追踪任务 · 在下方主线中选择一项'));
+    side.append(summary);
 
     const groups = [
       { key: 'main', title: fmt('主线'), items: state.missions.filter((m) => m.type === 'main' && m.status !== MISSION_STATUS.COMPLETED) },
@@ -261,12 +267,10 @@ export class MapView {
       b.type = 'button';
       b.dataset.focusKey = `vehicle:${v.id}`;
       b.append(el('strong', '', v.name));
-      b.append(el('small', '', v.current ? fmt('当前车辆') : (v.unlocked ? fmt('切换车辆') : fmt('皮卡未解锁'))));
-      if (v.known && Number.isFinite(v.x) && Number.isFinite(v.z)) b.append(el('small', '', fmt('位置 {x}, {z}{mode}', { x: Math.round(v.x), z: Math.round(v.z), mode: v.driveMode ? ` · ${v.driveMode}` : '' })));
-      if (v.driveMode) b.append(el('small', '', v.driveMode));
+      b.append(el('small', '', v.current ? fmt('当前车辆') : (v.unlocked ? fmt('切换车辆') : fmt('完成北杆通电解锁'))));
+      if (v.unlocked && v.known && Number.isFinite(v.x) && Number.isFinite(v.z)) b.append(el('small', '', fmt('位置 {x}, {z}{mode}', { x: Math.round(v.x), z: Math.round(v.z), mode: v.driveMode ? ` · ${v.driveMode}` : '' })));
       if (!v.unlocked) {
         b.disabled = true;
-        b.append(el('small', '', fmt('完成北杆通电解锁')));
       } else if (v.current) {
         b.disabled = true;
       } else {
@@ -294,6 +298,12 @@ export class MapView {
     if (this.focusArea === 'canvas') side.append(el('div', 'menu-note', fmt('画布焦点：方向键平移 · 加减缩放 · Home 回到当前车 · Tab 返回侧栏')));
   }
 
+  _syncFocusVisual() {
+    const canvasFocus = this.focusArea === 'canvas';
+    this.canvas?.classList.toggle('canvas-focus', canvasFocus);
+    this.focusHint?.classList.toggle('hidden', !canvasFocus);
+  }
+
   _applyFocus() {
     if (!this.focusables || !this.focusables.length) return;
     let idx = Math.max(0, Math.min(this.focusables.length - 1, this.focusIndex));
@@ -307,6 +317,7 @@ export class MapView {
       idx = next >= 0 ? next : (first >= 0 ? first : idx);
     }
     this.focusIndex = idx;
+    this._syncFocusVisual();
     const target = this.focusables[idx];
     this.focusables.forEach((b, i) => b.classList.toggle('focus', i === idx));
     this._focusKey = target?.dataset?.focusKey || null;
@@ -376,6 +387,7 @@ export class MapView {
     if (e.code === 'Tab') {
       e.preventDefault();
       this.focusArea = this.focusArea === 'side' ? 'canvas' : 'side';
+      this._syncFocusVisual();
       this._sound('move');
       const st = this.getState();
       if (st) { this._buildSide(st); this._draw(st); }
@@ -474,7 +486,92 @@ export class MapView {
     }
     g.putImageData(img, 0, 0);
     this._relief = c;
+    this._reliefRange = { min: hmin, max: hmax };
     return c;
+  }
+
+  // 局部浮雕：放大后按 512 米瓦片补 4 米级高程采样，先画粗图，再在空闲回调中逐块补细。
+  _tileHasExplored(exploration, wx, wz, tileSize) {
+    if (!exploration?.isExploredAt) return false;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      if (exploration.isExploredAt(wx + tileSize * i / 2, wz + tileSize * j / 2)) return true;
+    }
+    return false;
+  }
+
+  _getDetailTile(tx, tz, exploration = null, version = 0) {
+    const key = `${version}:${tx}:${tz}`;
+    if (this._detailTiles.has(key)) {
+      const cached = this._detailTiles.get(key);
+      this._detailTiles.delete(key); this._detailTiles.set(key, cached);
+      return cached;
+    }
+    if (!this.terrainData) return null;
+    const N = 128, tileSize = 512;
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    const g = c.getContext('2d');
+    const img = g.createImageData(N, N), d = img.data;
+    const range = this._reliefRange || { min: 0, max: 1 };
+    const elevSpan = (range.max - range.min) || 1;
+    const wx0 = -HALF_WORLD + tx * tileSize, wz0 = -HALF_WORLD + tz * tileSize;
+    const step = tileSize / N;
+    for (let j = 0; j < N; j++) {
+      const z = wz0 + (j + 0.5) * step;
+      for (let i = 0; i < N; i++) {
+        const x = wx0 + (i + 0.5) * step;
+        const sm = this.terrainData.sample(x, z);
+        const e = clamp((sm.h - range.min) / elevSpan, 0, 1);
+        const shade = clamp(0.68 + (-sm.dx * 0.72 - sm.dz * 0.72) * 1.15, 0.28, 1.5);
+        const o = (j * N + i) * 4;
+        d[o] = clamp((128 + 104 * e) * shade, 0, 255);
+        d[o + 1] = clamp((100 + 82 * e) * shade, 0, 255);
+        d[o + 2] = clamp((66 + 56 * e) * shade, 0, 255);
+        // 瓦片本身按 32 m 探索格裁透明，避免高清纹理在未探索区透出矩形边界。
+        d[o + 3] = (!exploration?.isExploredAt || exploration.isExploredAt(x, z)) ? 255 : 0;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    if (this._detailTiles.size >= 64) this._detailTiles.delete(this._detailTiles.keys().next().value);
+    this._detailTiles.set(key, c);
+    return c;
+  }
+
+  _scheduleDetailTiles() {
+    if (this._detailTimer || !this._detailPending.size) return;
+    this._detailTimer = setTimeout(() => {
+      this._detailTimer = 0;
+      if (!this.isOpenFlag || !this._detailPending.size) return;
+      const key = this._detailPending.values().next().value;
+      this._detailPending.delete(key);
+      const [version, tx, tz] = key.split(':').map(Number);
+      const state = this.getState();
+      this._getDetailTile(tx, tz, state?.exploration || null, version);
+      if (this.isOpenFlag && state) this._draw(state);
+    }, 16);
+  }
+
+  _drawLocalDetail(ctx, state, view) {
+    if (!state || !this.terrainData || this.zoom < 6) return;
+    const tileSize = 512, tilesPerSide = EXPLORATION.worldSize / tileSize;
+    const span = EXPLORATION.worldSize / this.zoom;
+    const wx0 = this.centerX - span / 2, wz0 = this.centerZ - span / 2;
+    const tx0 = clamp(Math.floor((wx0 + HALF_WORLD) / tileSize), 0, tilesPerSide - 1);
+    const tx1 = clamp(Math.floor((wx0 + span + HALF_WORLD) / tileSize), 0, tilesPerSide - 1);
+    const tz0 = clamp(Math.floor((wz0 + HALF_WORLD) / tileSize), 0, tilesPerSide - 1);
+    const tz1 = clamp(Math.floor((wz0 + span + HALF_WORLD) / tileSize), 0, tilesPerSide - 1);
+    for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) {
+      const wx = -HALF_WORLD + tx * tileSize, wz = -HALF_WORLD + tz * tileSize;
+      if (!this._tileHasExplored(state.exploration, wx, wz, tileSize)) continue;
+      const version = Number.isFinite(state.exploration?.version) ? state.exploration.version : 0;
+      const key = `${version}:${tx}:${tz}`;
+      if (this._detailTiles.has(key)) {
+        const tile = this._getDetailTile(tx, tz, state.exploration, version);
+        ctx.drawImage(tile, view.toX(wx), view.toY(wz), tileSize * view.scale, tileSize * view.scale);
+      } else {
+        this._detailPending.add(key);
+      }
+    }
+    if (this._detailPending.size) this._scheduleDetailTiles();
   }
 
   // 标签避让：按优先级（当前车 > 追踪目标 > 其他任务 > 地名）尝试多个位置；
@@ -508,10 +605,10 @@ export class MapView {
     return null;
   }
 
-  _drawTags(ctx, tags, clip) {
+  _drawTags(ctx, tags, clip, reserved = []) {
     if (!tags.length) return;
     tags.sort((a, b) => a.priority - b.priority);
-    const occupied = [];
+    const occupied = reserved.slice();
     for (const tag of tags) {
       const lay = this._tagLayout(ctx, tag.text, tag.x, tag.y, tag, occupied, clip);
       if (!lay) continue;
@@ -563,6 +660,7 @@ export class MapView {
     ctx.imageSmoothingEnabled = true;
     const dx = toX(-HALF_WORLD), dy = toY(-HALF_WORLD), ds = EXPLORATION.worldSize * scale;
     if (relief) ctx.drawImage(relief, dx, dy, ds, ds);
+    this._drawLocalDetail(ctx, state, { toX, toY, scale });
     ctx.drawImage(this._drawFog(state.exploration), dx, dy, ds, ds);
 
     // 任务标记与标签
@@ -633,7 +731,13 @@ export class MapView {
         if (this.zoom >= 2.2) tags.push({ text: `${v.name}${v.driveMode ? ` · ${v.driveMode}` : ''}`, x, y, color: '#9fe0ff', priority: 2 });
       }
     }
-    this._drawTags(ctx, tags, clip);
+    const reserved = [
+      { x: 0, y: 0, w: 240, h: 34 },
+      { x: 0, y: h - 108, w: 360, h: 108 },
+      { x: ox + size - 42, y: oy + 2, w: 40, h: 28 },
+      { x: ox + size - 178, y: oy + size - 58, w: 176, h: 56 },
+    ];
+    this._drawTags(ctx, tags, clip, reserved);
 
     // 指北与动态比例尺
     ctx.fillStyle = '#ffcf7a';
@@ -642,15 +746,15 @@ export class MapView {
     const nice = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
     const barM = nice.find((d) => d * scale >= 70) || nice[nice.length - 1];
     const barPx = barM * scale;
-    const bx = ox + 14, by = oy + size - 14;
+    const bx = ox + size - 16 - barPx, by = oy + size - 18;
     const label = barM >= 1000 ? fmt('{v} 公里', { v: barM / 1000 }) : fmt('{v} 米', { v: barM });
     ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.stroke();
     ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.moveTo(bx, by - 5); ctx.lineTo(bx, by + 5); ctx.moveTo(bx + barPx, by - 5); ctx.lineTo(bx + barPx, by + 5); ctx.stroke();
-    ctx.font = `12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(label, bx + 2, by - 7);
-    ctx.fillStyle = '#ffcf7a'; ctx.fillText(label, bx + 1, by - 8);
+    ctx.font = `12px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(label, bx + barPx - 1, by - 7);
+    ctx.fillStyle = '#ffcf7a'; ctx.fillText(label, bx + barPx - 2, by - 8);
     ctx.restore();
 
     // 地图边框

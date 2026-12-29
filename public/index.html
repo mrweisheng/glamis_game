@@ -74,7 +74,11 @@
   #map { position: fixed; inset: 0; display: none; z-index: 15; background: rgba(8,5,3,.94); }
   #map.open { display: flex; }
   #map-canvas-wrap { flex: 1; position: relative; min-width: 0; }
-  #map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+  #map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; outline: none; }
+  #map-canvas.canvas-focus { outline: 2px solid rgba(255,207,122,.9); outline-offset: -3px; }
+  #map-focus-hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: rgba(14,9,6,.9); border: 1px solid rgba(255,207,122,.55); color: #ffe0b0; font-size: 12px; pointer-events: none; white-space: nowrap; }
+  #map-focus-hint.hidden { display: none; }
+  .map-summary { margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; background: rgba(255,207,122,.08); border: 1px solid rgba(255,207,122,.24); font-size: 12px; line-height: 1.45; }
   #map-canvas.dragging { cursor: grabbing; }
   #map-paused { position: absolute; left: 16px; top: 12px; font-size: 12px; opacity: .75; }
   #map-legend { position: absolute; left: 16px; bottom: 14px; font-size: 12px; opacity: .85; line-height: 1.6; }
@@ -203,7 +207,7 @@
     <button id="title-continue" type="button">继续游戏</button>
     <button id="title-saves" type="button">存档槽</button>
   </div>
-  <div class="hint">按 Enter 或空格开始 · M 打开暂停菜单</div>
+  <div class="hint">按 Enter 或空格开始 · Tab 选择按钮</div>
 </div>
 <div id="topleft"><div id="gpu"></div><div id="fps"></div><div id="players"></div></div>
 <div id="hud">
@@ -253,6 +257,7 @@
   <div id="map-canvas-wrap">
     <canvas id="map-canvas"></canvas>
     <div id="map-paused">地图打开时世界已暂停</div>
+    <div id="map-focus-hint" class="hidden">画布焦点 · 方向键平移 · + / - 缩放 · Home 回到车辆 · Tab 返回侧栏</div>
     <div id="map-legend"></div>
   </div>
   <aside id="map-side"></aside>

@@ -117,6 +117,21 @@ async function main() {
   await sleep(120);
   const titleTab = JSON.parse(evalJs(`JSON.stringify({ open: window.__game.titleScreen.isOpen(), map: window.__game.mapView.isOpen(), active: document.activeElement?.id || '' })`));
   if (!titleTab.open || titleTab.map) fail('标题页 Tab 输入隔离失败: ' + JSON.stringify(titleTab));
+  // 焦点在“存档槽”上时 Enter 必须走原生按钮，不能误触发默认开始游戏。
+  evalJs(`document.getElementById('title-saves').focus(); true`);
+  ab(['press', 'Enter']);
+  await sleep(260);
+  const titleSaves = JSON.parse(evalJs(`JSON.stringify({
+    menuOpen: window.__game.menu.open, page: window.__game.menu.page,
+    titleOpen: window.__game.titleScreen.isOpen(), closeLabel: document.querySelector('.menu-close')?.textContent || '',
+  })`));
+  if (!titleSaves.menuOpen || titleSaves.page !== 'saves' || !titleSaves.titleOpen) fail('标题存档槽焦点未走原生按钮: ' + JSON.stringify(titleSaves));
+  if (titleSaves.closeLabel !== '返回标题') fail('从标题进存档页后退出文案应为返回标题: ' + JSON.stringify(titleSaves));
+  ab(['press', 'Escape']);
+  await sleep(180);
+  const titleReturned = JSON.parse(evalJs(`JSON.stringify({ menuOpen: window.__game.menu.open, titleOpen: window.__game.titleScreen.isOpen() })`));
+  if (titleReturned.menuOpen || !titleReturned.titleOpen) fail('从标题存档页返回后未回到标题: ' + JSON.stringify(titleReturned));
+  evalJs(`document.getElementById('title-continue').focus(); true`);
   ab(['press', 'Enter']);
   await sleep(350);
   const entered = evalJs(`!window.__game.titleScreen.isOpen() && !document.getElementById('title').classList.contains('open') && !window.__game.paused`);
@@ -132,8 +147,6 @@ async function main() {
       ready: !!window.__game,
       helpHidden: document.getElementById('help')?.classList.contains('hidden'),
       tracked: window.__game.missions.getTracked()?.id || null,
-    m02Branch: window.__game.missions.getRouteState('M02')?.branchId || null,
-    m02Record: window.__game.menu.api.getMissionRecord('M02')?.body || '',
       props: window.__game.worldProps.props.length,
       northPole: !!window.__game.worldProps.props.find(p => p.isNorthPole),
       northSite: (() => { const p = window.__game.worldProps.props.find((x) => x.isNorthPole); return { anchorFinite: Number.isFinite(p?.anchor?.x) && Number.isFinite(p?.anchor?.z), hasLight: !!p?.pointLight }; })(),
@@ -191,20 +204,54 @@ async function main() {
   if (!(m02Stages.late.reflector < m02Stages.mid.reflector - 0.5)) fail('M02 出口板应在建压后才翻面: ' + JSON.stringify(m02Stages));
   if (Math.abs(m02Stages.resetWheel) > 1e-6) fail('M02 取消/未完成时应复位机构: ' + JSON.stringify(m02Stages));
 
+  const menuRoot = JSON.parse(evalJs(`(() => {
+    const g = window.__game;
+    g.menu.toggle(true);
+    const open = g.menu.open;
+    const closeBtn = !!document.querySelector('.menu-close');
+    const labels = [...document.querySelectorAll('.menu-opt strong')].map((x) => x.textContent);
+    const continues = labels.filter((x) => x === '继续').length;
+    const first = labels[0] || '';
+    g.menu.toggle(false);
+    return JSON.stringify({ open, closeBtn, continues, first, closed: !g.menu.open });
+  })()`));
+  if (!menuRoot.open || menuRoot.closeBtn || menuRoot.continues !== 1 || menuRoot.first !== '继续' || !menuRoot.closed) fail('暂停根页应只保留一个继续主操作: ' + JSON.stringify(menuRoot));
+
+  // 为局部高清浮雕准备一格已探索区域；正式驾驶中由 recordDrivingPosition 自动写入。
+  evalJs(`(() => { const e = window.__game.exploration; e.markDiscontinuity(); e.recordDrivingPosition(940, -800); e.recordDrivingPosition(970, -800); return true; })()`);
+
   // 地图打开/暂停/缩放
   ab(['press', 'Tab']);
-  await sleep(300);
+  await sleep(650);
   const map = JSON.parse(evalJs(`JSON.stringify({
     open: window.__game.mapView.isOpen(), paused: window.__game.paused,
     zoom: window.__game.mapView.zoom, view: !!window.__game.mapView.view,
     hasRelief: !!window.__game.mapView._relief,
+    detailTiles: window.__game.mapView._detailTiles.size,
+    summaryCards: document.querySelectorAll('#map-side .map-summary').length,
+    currentTaskHeads: [...document.querySelectorAll('#map-side h3')].filter((x) => x.textContent === '当前任务').length,
+    sidebarText: document.getElementById('map-side')?.textContent || '',
   })`));
   if (!map.open || !map.paused || !map.hasRelief) fail('地图打开/暂停/浮雕异常: ' + JSON.stringify(map));
+  if (!(map.detailTiles > 0)) fail('放大地图未生成局部高清浮雕瓦片: ' + JSON.stringify(map));
+  if (map.summaryCards !== 1 || map.currentTaskHeads !== 0) fail('地图侧栏仍重复堆叠当前任务卡片: ' + JSON.stringify(map));
+  if (map.sidebarText.includes('Oldsmobile') || map.sidebarText.includes('Filler')) fail('地图侧栏仍显示原始英文地标: ' + map.sidebarText.slice(0, 240));
   const mapFocus = JSON.parse(evalJs(`JSON.stringify({
     tag: document.activeElement?.tagName || '', key: document.activeElement?.dataset?.focusKey || '',
     allButtons: window.__game.mapView.focusables.every((b) => b.tagName === 'BUTTON' && !!b.dataset.focusKey),
   })`));
   if (mapFocus.tag !== 'BUTTON' || mapFocus.key !== 'mission:M01' || !mapFocus.allButtons) fail('地图初始焦点未落在当前追踪任务的真实按钮: ' + JSON.stringify(mapFocus));
+  ab(['press', 'Tab']);
+  await sleep(80);
+  const mapCanvasFocus = JSON.parse(evalJs(`JSON.stringify({
+    area: window.__game.mapView.focusArea,
+    canvasClass: document.getElementById('map-canvas').classList.contains('canvas-focus'),
+    hintHidden: document.getElementById('map-focus-hint').classList.contains('hidden'),
+  })`));
+  if (mapCanvasFocus.area !== 'canvas' || !mapCanvasFocus.canvasClass || mapCanvasFocus.hintHidden) fail('地图画布获得键盘控制时缺少清晰焦点与短说明: ' + JSON.stringify(mapCanvasFocus));
+  ab(['press', 'Tab']);
+  await sleep(100);
+  if (evalJs(`window.__game.mapView.focusArea`) !== 'side') fail('地图 Tab 未切回侧栏焦点');
   ab(['press', 'ArrowDown']);
   await sleep(100);
   const mapDown = evalJs(`document.activeElement?.dataset?.focusKey || ''`);
