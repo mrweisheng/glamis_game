@@ -658,7 +658,7 @@ function makeNorthPole() {
   }
   return {
     group: g, label, beacon, lampMat, shelterLampMat, pointLight: point, glows,
-    mechanism: { wheel, leverPivot, indicator }, serviceOrigin: { x: 1.45, y: 1.95, z: -0.65 },
+    mechanism: { wheel, leverPivot, indicator }, serviceOrigin: { x: 1.0, y: 1.9, z: -0.55 },
   };
 }
 
@@ -727,8 +727,13 @@ export function createWorldProps({ scene, terrainData, missions }) {
       built.carportInfo = carport.info;
       built.shelterLight = carport.light;
       built.glows.push(...carport.glows);
-      const so = built.serviceOrigin || { x: 1.45, y: 1.95, z: -0.65 };
-      const start = { x: propAnchor.x + so.x, y: y + so.y, z: propAnchor.z + so.z };
+      const so = built.serviceOrigin || { x: 1.0, y: 1.9, z: -0.55 };
+      const ay = Number.isFinite(propAnchor.yaw) ? propAnchor.yaw : 0;
+      const start = {
+        x: propAnchor.x + so.x * Math.cos(ay) + so.z * Math.sin(ay),
+        y: y + so.y,
+        z: propAnchor.z - so.x * Math.sin(ay) + so.z * Math.cos(ay),
+      };
       const link = makeNorthServiceLink(terrainData, start, carport.attach, built.shelterLampMat);
       root.add(link.group);
       built.serviceLink = link.group;

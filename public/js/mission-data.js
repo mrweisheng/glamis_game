@@ -20,9 +20,9 @@ export const MAIN_BATCH_REQUIREMENTS = Object.freeze({
 // 新档沙地车出生点：空槽直开与显式新建必须共用这一份数据。
 export const INITIAL_SPAWN = Object.freeze({ x: 940, z: -800 });
 
-// 北杆激活后皮卡固定落点：位于从 M01 驶来的前向视野内、距北杆约 51 m 的平缓处，避开 8 m 停车交互区。
-// 旧落点在停车视线背后，无法兑现“通电后在灯下看到皮卡”；这里改用附近实测更平缓的前向位。
-export const PICKUP_SPAWN = Object.freeze({ x: 618, z: -1290 });
+// 北杆新场地：停车点、设备基座与皮卡车棚一起迁到实测平缓台地，避免车辆停在 20° 以上的陡坡。
+// 皮卡位在停车点前向视野内，与设备基座和 8 m 停车圈都留出整车安全距离。
+export const PICKUP_SPAWN = Object.freeze({ x: 626, z: -1335 });
 
 export const NODE_RADIUS = Object.freeze({
   normal: 0,
@@ -114,15 +114,16 @@ export const MISSION_DATA = Object.freeze([
   {
     id: 'M03', type: 'main', batch: 1,
     titleKey: 'mission.m03.title', title: '北杆恢复通电',
-    landmark: '北杆', position: { x: 650, z: -1250 }, positionCalibration: 'candidate',
+    landmark: '北杆', position: { x: 624, z: -1314 }, positionCalibration: 'candidate',
     positionNote: '评审基线把北杆从已验证退回候选；旧档与候选停车位需按第5节白模和两车四向实车复核后再定稿。',
     drivingStyle: '机械交互、核心世界事件',
     discovery: { methods: ['batch'], batch: 1 },
     startCondition: { type: 'batch_open', batch: 1 },
     objectiveKey: 'mission.m03.objective', objective: '停车后完成约 1～2 秒的现场机械动作',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
-    interaction: { point: { x: 650, z: -1250 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: 650, z: -1250, yaw: 0 },
+    interaction: { point: { x: 624, z: -1314 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
+    // 设备基座与停车中心相距约 12 m，圆内任意合法停车都不会把车开进电杆底座。
+    propAnchor: { x: 618, z: -1324.5, yaw: 0.52 },
     nodeType: 'core', nodeRadius: NODE_RADIUS.core, unlocksVehicle: 'pickup',
     worldChanges: ['world.m03.northPolePowered', 'world.pickupUnlocked', 'world.m03.coreLit'], canCompleteEarly: true,
     recordText: '北杆已通电，检修灯沿着电缆亮到车棚，皮卡就在棚下。',

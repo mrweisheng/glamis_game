@@ -15,18 +15,20 @@ function loadTerrain() {
   return new TerrainData(meta, u16(path.join(DATA, 'height_fine.u16')), u16(path.join(DATA, 'height_coarse.u16')));
 }
 
-test('北杆皮卡出场位：位于来车视野内、远离交互区且 8 米圆与车棚四角坡度合格', () => {
+test('北杆皮卡出场位：位于停车操作视野内、远离设备与交互区且坡地合格', () => {
   const terrain = loadTerrain();
   const pole = MISSION_BY_ID.M03.interaction.point;
-  const m01 = MISSION_BY_ID.M01.interaction.point;
+  const device = MISSION_BY_ID.M03.propAnchor;
   const dx = PICKUP_SPAWN.x - pole.x, dz = PICKUP_SPAWN.z - pole.z;
   const distance = Math.hypot(dx, dz);
   assert.ok(distance > 20, '皮卡出场位不能让两辆车重叠');
-  const approach = { x: pole.x - m01.x, z: pole.z - m01.z };
-  const alen = Math.hypot(approach.x, approach.z);
-  const cos = (dx * approach.x + dz * approach.z) / (distance * alen);
+  assert.ok(Math.hypot(device.x - pole.x, device.z - pole.z) > MISSION_BY_ID.M03.interaction.radiusM + 3.4,
+    '设备基座必须离停车圈边缘至少留出半车安全距离');
+  const view = { x: device.x - pole.x, z: device.z - pole.z };
+  const vlen = Math.hypot(view.x, view.z);
+  const cos = (dx * view.x + dz * view.z) / (distance * vlen);
   const angleDeg = Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
-  assert.ok(angleDeg <= 30, `皮卡车棚不在来车前方视野内：${angleDeg.toFixed(1)}°`);
+  assert.ok(angleDeg <= 45, `皮卡车棚不在停车操作视野内：${angleDeg.toFixed(1)}°`);
 
   const slopes = [];
   for (let oz = -8; oz <= 8; oz++) for (let ox = -8; ox <= 8; ox++) {

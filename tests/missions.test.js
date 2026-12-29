@@ -27,7 +27,7 @@ test('任务坐标与文档一致，未标定落点明确标记', () => {
   const byId = Object.fromEntries(MISSION_DATA.map((m) => [m.id, m]));
   assert.deepEqual(byId.M01.position, { x: 1038, z: -863 });
   assert.deepEqual(byId.M02.position, { x: -78, z: -1972 });
-  assert.deepEqual(byId.M03.position, { x: 650, z: -1250 });
+  assert.deepEqual(byId.M03.position, { x: 624, z: -1314 });
   assert.deepEqual(byId.M04.position, { x: -467, z: -2865 });
   assert.deepEqual(byId.M05.position, { x: 2810, z: 1198 });
   assert.deepEqual(byId.M06.position, { x: -2139, z: -3109 });

@@ -150,7 +150,7 @@ test('新档与显式新建共用出生朝向、初始追踪与稳定锚', () =>
   assert.equal(empty.missions.trackedId, 'M01');
   assert.deepEqual(empty.missions.status, { M01: 'tracked', M02: 'available', M03: 'available' });
   assert.equal(empty.vehicles.pickup.driveMode, '4H');
-  assert.deepEqual(empty.vehicles.pickup.position, { x: 618, y: 0, z: -1290 });
+  assert.deepEqual(empty.vehicles.pickup.position, { x: 626, y: 0, z: -1335 });
   assert.deepEqual(empty.lastStablePositions.pickup, { x: 760, y: 0, z: -1250, yaw: 0 });
   const restored = createMissionSystem(empty.missions);
   assert.equal(restored.trackedId, 'M01');
@@ -411,7 +411,7 @@ test('读入白名单：未知任务、非法位图、越界位姿与禁区稳�
       pickup: { position: { x: 760, y: 0, z: -1250 }, yaw: 0, physics: { p: [0, NaN, 0], q: [0, 0, 0, 1] } },
     },
     lastStablePositions: {
-      sandrail: { x: 651, y: 0, z: -1250, yaw: 0 },
+      sandrail: { x: 625, y: 0, z: -1314, yaw: 0 },
       pickup: { x: 99999, y: 0, z: 0, yaw: 0 },
     },
     settings: { gameplay: { skin: 'pro', gravity: 99, grip: 1.1, softness: 1, steerAssist: false, autoTrans: true, evil: 1, wheelieControl: 'yes' } },
