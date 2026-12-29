@@ -36,7 +36,20 @@ export const MISSION_DATA = Object.freeze([
     startCondition: { type: 'batch_open', batch: 1 },
     objectiveKey: 'mission.m01.objective', objective: '在北侧沙丘完成指定驾驶并通过终点停车交互',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
-    interaction: { point: { x: 1038, z: -863 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.1, 0.2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    interaction: { point: { x: 1106, z: -971 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.1, 0.2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
+    route: {
+      version: 1, calibration: 'candidate', maxStepM: 180,
+      steps: [
+        {
+          id: 'm01-gate', objectiveText: '驶过沙丘试跑旗口',
+          targets: [{ id: 'flag-gate', kind: 'gate', a: { x: 1047.2, z: -873.3 }, b: { x: 1012.8, z: -906.7 }, direction: 'positive' }],
+        },
+        {
+          id: 'm01-finish', objectiveText: '冲过旗口后，在坡顶宽地停稳收车',
+          targets: [{ id: 'finish-zone', kind: 'circle', center: { x: 1106, z: -971 }, radius: 24 }],
+        },
+      ],
+    },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m01.sandRouteRecorded'], canCompleteEarly: true,
   },
@@ -49,7 +62,20 @@ export const MISSION_DATA = Object.freeze([
     startCondition: { type: 'batch_open', batch: 1 },
     objectiveKey: 'mission.m02.objective', objective: '找到碗底现场标记，完成一次现场装置操作',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
-    interaction: { point: { x: -78, z: -1972 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    interaction: { point: { x: -108, z: -2026 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
+    route: {
+      version: 1, calibration: 'candidate', maxStepM: 180,
+      steps: [
+        {
+          id: 'm02-bowl-bottom', objectiveText: '先驶入 Filler’s Hole 碗底',
+          targets: [{ id: 'bowl-bottom', kind: 'circle', center: { x: -78, z: -1972 }, radius: 55 }],
+        },
+        {
+          id: 'm02-pump-terrace', objectiveText: '驶出碗底，到泵站台地停稳',
+          targets: [{ id: 'pump-terrace', kind: 'circle', center: { x: -108, z: -2026 }, radius: 20 }],
+        },
+      ],
+    },
     nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
     worldChanges: ['world.m02.bowlExitConfirmed', 'world.m02.facilityLit'], canCompleteEarly: true,
   },

@@ -174,14 +174,31 @@ async function main() {
   const hudHide = JSON.parse(evalJs(`(() => { const send = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyH', bubbles: true })); send('keydown'); const on = document.body.classList.contains('hud-hidden'); send('keyup'); send('keydown'); const off = document.body.classList.contains('hud-hidden'); send('keyup'); return JSON.stringify({ on, off }); })()`));
   if (!hudHide.on || hudHide.off) fail('隐藏 HUD 应覆盖兄弟节点并支持再次恢复: ' + JSON.stringify(hudHide));
 
-  // M01 现场世界物件与停车交互：靠近任务点后应就绪，按 F 当场完成
-  evalJs(`window.__game.car.reset(1038, -856, Math.PI); true`);
-  await sleep(1000);
+  // M01 路线：直达收车区不结算；先驶过试跑旗口，再进坡顶收车区并停稳操作。
+  evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M01').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
+  await sleep(350);
+  const m01Direct = evalJs(`window.__game.parking.getState().target?.id || null`);
+  if (m01Direct === 'M01') fail('M01 未过试跑旗口不应开放收车停车');
+  evalJs(`(() => {
+    const g = window.__game, gate = g.missions.getMission('M01').route.steps[0].targets[0];
+    const cx = (gate.a.x + gate.b.x) / 2, cz = (gate.a.z + gate.b.z) / 2;
+    const ex = gate.b.x - gate.a.x, ez = gate.b.z - gate.a.z, len = Math.hypot(ex, ez);
+    const nx = -ez / len, nz = ex / len;
+    window.__smokeGate = { before: { x: cx - nx * 18, z: cz - nz * 18 }, after: { x: cx + nx * 18, z: cz + nz * 18 } };
+    g.car.reset(window.__smokeGate.before.x, window.__smokeGate.before.z, Math.atan2(nx, nz));
+    return true;
+  })()`);
+  await sleep(250);
+  evalJs(`(() => { const g = window.__game; g.car.reset(window.__smokeGate.after.x, window.__smokeGate.after.z, 0); return true; })()`);
+  await sleep(250);
+  evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M01').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
+  await sleep(500);
   const nearMission = JSON.parse(evalJs(`JSON.stringify({
     parking: window.__game.parking.getState().state,
     target: window.__game.parking.getState().target?.id || null,
+    route: window.__game.missions.getRouteState('M01'),
   })`));
-  if (nearMission.parking !== 'ready' || nearMission.target !== 'M01') fail('M01 现场停车交互未就绪: ' + JSON.stringify(nearMission));
+  if (nearMission.parking !== 'ready' || nearMission.target !== 'M01' || !nearMission.route?.completed) fail('M01 路线/收车交互未就绪: ' + JSON.stringify(nearMission));
   evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
   await sleep(400);
   const m01 = JSON.parse(evalJs(`(() => {
@@ -189,6 +206,44 @@ async function main() {
     return JSON.stringify({ status: window.__game.missions.getStatus('M01'), errors: window.__smokeErrors });
   })()`));
   if (m01.status !== 'completed' || m01.errors.length) fail('M01 现场交互未完成: ' + JSON.stringify(m01));
+  const m01Mech = evalJs(`window.__game.worldProps.props.find((p) => p.mission.id === 'M01').mechanismProgress`);
+  if (m01Mech !== 1) fail('M01 翻片机构未落到完成位: ' + m01Mech);
+
+  // M02 路线：从外侧直达泵站不结算，先入碗底、再到泵站台地停稳后才完成。
+  evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
+  await sleep(350);
+  const m02Direct = evalJs(`window.__game.parking.getState().target?.id || null`);
+  if (m02Direct === 'M02') fail('M02 未进碗底不应开放泵站停车');
+  evalJs(`(() => { const g = window.__game, bowl = g.missions.getMission('M02').route.steps[0].targets[0].center; g.car.reset(bowl.x, bowl.z, 0); return true; })()`);
+  await sleep(300);
+  evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
+  await sleep(500);
+  const nearM02 = JSON.parse(evalJs(`JSON.stringify({
+    parking: window.__game.parking.getState().state,
+    target: window.__game.parking.getState().target?.id || null,
+    route: window.__game.missions.getRouteState('M02'),
+  })`));
+  if (nearM02.parking !== 'ready' || nearM02.target !== 'M02' || !nearM02.route?.completed) fail('M02 碗底→泵站路线未就绪: ' + JSON.stringify(nearM02));
+  // 第一次 F 用于关闭 M01 的现场记录卡，不能顺带激活停车；松开后第二次按下才开始 M02 过程交互。
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
+  await sleep(160);
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' })); true`);
+  await sleep(160);
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
+  await sleep(400);
+  evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' })); true`);
+  let m02 = '';
+  for (let i = 0; i < 24; i++) {
+    await sleep(250);
+    m02 = evalJs(`window.__game.missions.getStatus('M02')`);
+    if (m02 === 'completed') break;
+  }
+  if (m02 !== 'completed') {
+    const ps = evalJs(`JSON.stringify({ state: window.__game.parking.getState().state, progress: window.__game.parking.getState().progress })`);
+    fail('M02 泵站过程交互未完成: ' + m02 + ' ' + ps);
+  }
+  const m02Mech = evalJs(`window.__game.worldProps.props.find((p) => p.mission.id === 'M02').mechanismProgress`);
+  if (m02Mech !== 1) fail('M02 泵站机构未落到完成位: ' + m02Mech);
 
   const lockedPickup = JSON.parse(evalJs(`JSON.stringify({ unlocked: window.__game.slots.isUnlocked('pickup'), visible: window.__game.vehicles.pickup.model.root.visible })`));
   if (lockedPickup.unlocked || lockedPickup.visible) fail('未解锁皮卡不应显示为可驾驶实体: ' + JSON.stringify(lockedPickup));
@@ -211,9 +266,10 @@ async function main() {
   const cockpit = JSON.parse(evalJs(`JSON.stringify({
     cam: window.__game.camera.position.toArray().map(v => Number.isFinite(v)),
     dist: Number.isFinite(window.__game.camera.position.distanceTo(window.__game.car.pos)),
+    northPoleMech: window.__game.worldProps.props.find((p) => p.mission.id === 'M03').mechanismProgress,
     errors: window.__smokeErrors,
   })`));
-  if (!cockpit.cam.every(Boolean) || !cockpit.dist || cockpit.errors.length) fail('皮卡座舱相机/主循环异常: ' + JSON.stringify(cockpit));
+  if (!cockpit.cam.every(Boolean) || !cockpit.dist || cockpit.northPoleMech !== 1 || cockpit.errors.length) fail('皮卡座舱相机/主循环或北杆机构异常: ' + JSON.stringify(cockpit));
 
   evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })); true`);
   await sleep(900);
@@ -249,7 +305,7 @@ async function main() {
     mode: window.__game.slots.getDriveMode('pickup'),
     tracked: window.__game.missions.getTracked()?.id || null,
   })`));
-  if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L') fail('刷新读档未恢复状态: ' + JSON.stringify(restored));
+  if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L' || restored.tracked !== 'M04') fail('刷新读档未恢复状态或批次 2 未开放: ' + JSON.stringify(restored));
 
   // 退出到标题：应回到标题页并可再次进入
   evalJs(`window.__game.menu.api.quitToTitle(); true`);
@@ -269,7 +325,7 @@ async function main() {
     if (!fault.active || !fault.overlay || fault.aria !== 'false') fail('渲染故障未锁存或恢复层未显示: ' + JSON.stringify(fault));
   }
 
-  console.log('SMOKE PASS:', JSON.stringify({ title, map, nearMission, m01, cockpit, drove, driven, restored, fault }));
+  console.log('SMOKE PASS:', JSON.stringify({ title, map, nearMission, nearM02, m01, m02, cockpit, drove, driven, restored, fault }));
 }
 
 try {

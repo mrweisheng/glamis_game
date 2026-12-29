@@ -90,13 +90,17 @@ export class ParkingInteractionController {
     }
     const resolved = resolveDuration(target.interaction || target);
     this.durationSec = resolved.durationSec;
+    const stopSpeedKmh = Math.max(0, finite(target.stopSpeedKmh, PARKING_DEFAULTS.stopSpeedKmh));
+    const cancelSpeedKmh = Math.max(0, finite(target.cancelSpeedKmh, PARKING_DEFAULTS.cancelSpeedKmh));
     this.target = {
       id: String(target.id ?? ''),
       x: target.x,
       z: target.z,
       radiusM: clamp(finite(target.radiusM, PARKING_DEFAULTS.radiusM), 1, 50),
-      stopSpeedKmh: Math.max(0, finite(target.stopSpeedKmh, PARKING_DEFAULTS.stopSpeedKmh)),
-      cancelSpeedKmh: Math.max(0, finite(target.cancelSpeedKmh, PARKING_DEFAULTS.cancelSpeedKmh)),
+      stopSpeedKmh,
+      cancelSpeedKmh,
+      // 过程动作必须降到取消阈值以下才能起步，避免显示“可按”却一按就因 >3 km/h 取消。
+      startSpeedKmh: resolved.immediate ? stopSpeedKmh : cancelSpeedKmh,
       durationSec: resolved.durationSec,
       immediate: resolved.immediate,
       actionKey: target.actionKey || 'interact',
@@ -188,7 +192,7 @@ export class ParkingInteractionController {
       this._startedAtMs = null;
       return this.getState();
     }
-    if (this.speedKmh > this.target.stopSpeedKmh) {
+    if (this.speedKmh > this.target.startSpeedKmh) {
       this.state = PARKING_STATE.TOO_FAST;
       this.reason = PARKING_REASON.TOO_FAST;
       this.progress = 0;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ROUTE_EVENT, ROUTE_REASON, validateRouteDefinition, normalizeRouteState, stepRouteProgress,
 } from '../public/js/route-progress.js';
+import { MISSION_DATA, MISSION_BY_ID } from '../public/js/mission-data.js';
 
 const circle = (id, x, z, radius, extra = {}) => ({ id, kind: 'circle', center: { x, z }, radius, ...extra });
 const gate = (id, z, direction = 'both', extra = {}) => ({
@@ -136,4 +137,36 @@ test('路线状态兼容：无效版本回安全起点，已完成任务保留�
   assert.equal(kept.stepIndex, 2);
   const current = normalizeRouteState(r, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
   assert.deepEqual(current, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
+});
+
+test('生产候选路线：M01 先过旗口再进收车区，M02 先碗底再泵站且直达泵站不结算', () => {
+  for (const m of MISSION_DATA.filter((x) => x.route)) {
+    assert.deepEqual(validateRouteDefinition(m.route), [], `${m.id} 的 route 定义不完整`);
+  }
+  const m01 = MISSION_BY_ID.M01;
+  const gate = m01.route.steps[0].targets[0];
+  const cx = (gate.a.x + gate.b.x) * 0.5, cz = (gate.a.z + gate.b.z) * 0.5;
+  const ex = gate.b.x - gate.a.x, ez = gate.b.z - gate.a.z;
+  const len = Math.hypot(ex, ez), nx = -ez / len, nz = ex / len;
+  const before = { x: cx - nx * 18, z: cz - nz * 18 };
+  const after = { x: cx + nx * 18, z: cz + nz * 18 };
+  const p1 = input(m01.route, normalizeRouteState(m01.route), before, after);
+  assert.equal(p1.state.stepIndex, 1, 'M01 应先通过试跑旗口');
+  assert.equal(p1.state.completed, false);
+  const p2 = input(m01.route, p1.state, after, m01.interaction.point);
+  assert.equal(p2.state.completed, true, 'M01 进入坡顶收车区后路线完成');
+
+  const m02 = MISSION_BY_ID.M02;
+  const bowl = m02.route.steps[0].targets[0];
+  const pump = m02.interaction.point;
+  const dx = pump.x - bowl.center.x, dz = pump.z - bowl.center.z;
+  const dl = Math.hypot(dx, dz);
+  const outside = { x: pump.x + dx / dl * 40, z: pump.z + dz / dl * 40 };
+  const direct = input(m02.route, normalizeRouteState(m02.route), outside, pump);
+  assert.equal(direct.changed, false, '从外侧直达泵站不能跳过碗底');
+  const toBowl = input(m02.route, normalizeRouteState(m02.route), pump, { x: bowl.center.x, z: bowl.center.z });
+  assert.equal(toBowl.state.stepIndex, 1, '进入碗底只完成第一阶段');
+  assert.equal(toBowl.state.completed, false);
+  const toPump = input(m02.route, toBowl.state, { x: bowl.center.x, z: bowl.center.z }, pump);
+  assert.equal(toPump.state.completed, true, '离开碗底抵达泵站台地后才完成路线');
 });

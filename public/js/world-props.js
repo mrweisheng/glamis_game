@@ -135,6 +135,11 @@ function makeNorthPole() {
   for (let i = 0; i < 4; i++) box(0.08, 1.5, 0.9, metal, 0.78 + i * 0.17, 1.4, 0.2);
   const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 8, 18), metal);
   wheel.position.set(-1.5, 1.15, 0.83); g.add(wheel);
+  const leverPivot = new THREE.Group();
+  leverPivot.position.set(-1.5, 1.15, 0.86);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.07), metal);
+  lever.position.set(0.18, 0.18, 0); lever.castShadow = true;
+  leverPivot.add(lever); leverPivot.rotation.z = 0.2; g.add(leverPivot);
   // 顶部点光只在通电后开启
   const point = new THREE.PointLight(0xffe2a8, 0, 90, 2);
   point.position.set(0, 10.2, 0); g.add(point);
@@ -149,7 +154,7 @@ function makeNorthPole() {
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.18, 12), stripeMat);
     ring.position.y = y; g.add(ring);
   }
-  return { group: g, label, beacon, lampMat, point, glows };
+  return { group: g, label, beacon, lampMat, point, glows, mechanism: { wheel, leverPivot } };
 }
 
 function makeSiteProp(m) {
@@ -169,16 +174,22 @@ function makeSiteProp(m) {
   const label = makeLabel();
   label.sprite.position.set(0, 3.85, 0);
   g.add(label.sprite);
-  // 现场的差异化轮廓
+  // 现场的差异化轮廓与可驱动机构
   const kind = m.nodeType || 'normal';
+  let mechanism = {};
   if (m.id === 'M02') {
     // 碗地抽水/机械装置：小泵体与阀门
     const pump = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.7), darkMat);
     pump.position.set(1.1, 0.65, 0.1); pump.castShadow = true; g.add(pump);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 8, 16), postMat);
     wheel.position.set(1.1, 1.1, 0.48); g.add(wheel);
+    const gauge = new THREE.Mesh(new THREE.CircleGeometry(0.17, 18), new THREE.MeshBasicMaterial({ color: 0xd9c2a0, side: THREE.DoubleSide }));
+    gauge.position.set(1.1, 1.5, 0.49); g.add(gauge);
+    const needle = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.14, 0.015), new THREE.MeshBasicMaterial({ color: 0xff7a3c }));
+    needle.geometry.translate(0, 0.07, 0); needle.position.set(1.1, 1.5, 0.51); needle.rotation.z = -1.1; g.add(needle);
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 8), darkMat);
     pipe.rotation.z = Math.PI / 2; pipe.position.set(1.8, 0.45, 0); g.add(pipe);
+    mechanism = { wheel, needle };
   } else if (kind === 'facility') {
     // 设施点：工具柜 + 短桅杆
     const cab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.35, 0.7), darkMat);
@@ -193,10 +204,18 @@ function makeSiteProp(m) {
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), new THREE.MeshBasicMaterial({ color: 0xd96b1e, side: THREE.DoubleSide }));
       flag.position.set(side * 1.15 + 0.33, 3.25, 0); g.add(flag);
     }
+    if (m.id === 'M01') {
+      // 试跑翻片箱：停车推进时翻片落下，完成后面板转平。
+      const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 0.4), darkMat);
+      cabinet.position.set(-1.3, 0.58, 0.18); cabinet.castShadow = true; g.add(cabinet);
+      const flip = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.52), new THREE.MeshStandardMaterial({ color: 0xd96b1e, roughness: 0.72, metalness: 0.12, side: THREE.DoubleSide }));
+      flip.position.set(-1.3, 1.14, 0.42); g.add(flip);
+      mechanism = { flip };
+    }
   }
   const beacon = makeBeacon(0xffcf7a);
   g.add(beacon);
-  return { group: g, label, beacon, lampMat, glows: [glow] };
+  return { group: g, label, beacon, lampMat, glows: [glow], mechanism };
 }
 
 export function createWorldProps({ scene, terrainData, missions }) {
@@ -221,6 +240,30 @@ export function createWorldProps({ scene, terrainData, missions }) {
     tracked: 0xff7a3c,
     completed: 0x86e39a,
   };
+
+  const clamp01 = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+  function applyMechanism(p, progress) {
+    const pr = clamp01(progress);
+    const mech = p.mechanism || {};
+    if (mech.wheel) mech.wheel.rotation.z = pr * Math.PI * 2;
+    if (mech.leverPivot) mech.leverPivot.rotation.z = 0.2 + pr * Math.PI * 0.75;
+    if (mech.flip) mech.flip.rotation.x = -pr * Math.PI * 0.5;
+    if (mech.needle) mech.needle.rotation.z = -1.1 + pr * 2.2;
+    p.mechanismProgress = pr;
+  }
+  function setProgress(missionId, progress) {
+    const p = props.find((x) => x.mission.id === missionId);
+    if (!p) return;
+    const pr = clamp01(progress);
+    p._inProgress = pr > 0 && pr < 1;
+    applyMechanism(p, pr);
+  }
+  function clearProgress(missionId) {
+    const p = props.find((x) => x.mission.id === missionId);
+    if (!p) return;
+    p._inProgress = false;
+    applyMechanism(p, missions.isCompleted(missionId) ? 1 : 0);
+  }
 
   function sync() {
     for (const p of props) {
@@ -257,6 +300,8 @@ export function createWorldProps({ scene, terrainData, missions }) {
           gl.material.opacity = done ? 0.55 : tracked ? 0.72 : hidden ? 0 : 0.32;
         }
       }
+      if (done) { applyMechanism(p, 1); p._inProgress = false; }
+      else if (!p._inProgress) applyMechanism(p, 0);
       p.tracked = tracked;
       p.state = st;
     }
@@ -274,5 +319,5 @@ export function createWorldProps({ scene, terrainData, missions }) {
     }
   }
 
-  return { root, props, update, sync };
+  return { root, props, update, sync, setProgress, clearProgress };
 }

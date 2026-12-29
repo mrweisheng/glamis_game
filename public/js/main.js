@@ -83,15 +83,14 @@ async function main() {
   const vehicles = {};
   // 沙地车：出生即可驾驶。涂装只改变外观，本次会话的物理规格固定为出生时那套。
   const sandrailCar = new SandrailPhysics(terrainData, templates.pro?.spec || SANDRAIL_SPEC);
-  // face the biggest dune near the spawn bowl
-  let bestYaw = 0, bestH = -1e9;
-  for (let a = 0; a < 32; a++) {
-    const yaw = a / 32 * Math.PI * 2;
-    const h = terrainData.height(SPAWN.x + Math.sin(yaw) * 140, SPAWN.z + Math.cos(yaw) * 140);
-    if (h > bestH) { bestH = h; bestYaw = yaw; }
-  }
-  const spawnOffset = (Math.random() - 0.5) * 30;
-  sandrailCar.reset(SPAWN.x + Math.cos(bestYaw) * spawnOffset, SPAWN.z - Math.sin(bestYaw) * spawnOffset, bestYaw);
+  // 新档固定出生点并朝向 M01 试跑入口（旗口中心），不再按最高点随机侧移和背向目标。
+  const m01Def = MISSION_DATA.find((m) => m.id === 'M01');
+  const entryTarget = m01Def?.route?.steps?.[0]?.targets?.[0];
+  const entryPoint = entryTarget?.kind === 'gate' && entryTarget.a && entryTarget.b
+    ? { x: (entryTarget.a.x + entryTarget.b.x) * 0.5, z: (entryTarget.a.z + entryTarget.b.z) * 0.5 }
+    : (entryTarget?.center || m01Def?.position || SPAWN);
+  const bestYaw = Math.atan2(entryPoint.x - SPAWN.x, entryPoint.z - SPAWN.z);
+  sandrailCar.reset(SPAWN.x, SPAWN.z, bestYaw);
   // 皮卡：独立四驱规格；未解锁时停在北杆附近且不可选。
   status(fmt('正在加载你的沙地车…'));
   const pickupTemplate = await ensureCar('pickup', (f) => status(fmt('正在加载你的沙地车… {pct}%', { pct: Math.round(f * 100) })));
@@ -646,6 +645,7 @@ async function main() {
   // 停车过程中的机械动作不能跨切车、读档、翻正或脱困延续到另一辆车。
   function cancelParking() {
     if (parking.getState().state === PARKING_STATE.IN_PROGRESS) parking.cancel();
+    if (parkingTargetId) worldProps.clearProgress(parkingTargetId);
     parkingTargetId = null;
     parking.setTarget(null);
     sfx.stop('parking.loop');
@@ -664,6 +664,7 @@ async function main() {
     }
     const id = best ? best.id : null;
     if (id === parkingTargetId) return;
+    if (parkingTargetId) worldProps.clearProgress(parkingTargetId);
     sfx.stop('parking.loop');   // 目标换了：过程声必须收掉
     parkingTargetId = id;
     if (!best) { parking.setTarget(null); return; }
@@ -903,6 +904,8 @@ async function main() {
     updateParkingTarget();
     // 只传模拟时间增量：地图/暂停/失焦期间不调用本函数，恢复后从剩余进度继续，不按墙钟补算。
     parking.update({ x: car.pos.x, z: car.pos.z, speedKmh: Math.abs(car.speed) * 3.6, dt, trigger: input.interactTrigger });
+    const parkingState = parking.getState();
+    if (parkingState.target) worldProps.setProgress(parkingState.target.id, parkingState.progress);
     // 最近稳定位置：只记录可行驶状态，且北杆附近不记录
     stableT += dt;
     if (stableT >= 1) {

@@ -19,6 +19,9 @@ test('停车交互：远距、过快、可用三种状态按阈值准确切换',
   s = c.update({ x: 652, z: -1250, speedKmh: 8, dt: 0.1 });
   assert.equal(s.state, PARKING_STATE.TOO_FAST);
   s = c.update({ x: 652, z: -1250, speedKmh: 4.9, dt: 0.1 });
+  assert.equal(s.state, PARKING_STATE.TOO_FAST, '过程动作在 3～5 km/h 不应显示可按');
+  assert.equal(s.target.startSpeedKmh, 3);
+  s = c.update({ x: 652, z: -1250, speedKmh: 2.9, dt: 0.1 });
   assert.equal(s.state, PARKING_STATE.READY);
 });
 
@@ -127,4 +130,19 @@ test('停车交互：无目标与非有限输入安全处理', () => {
   assert.equal(s.state, PARKING_STATE.FAR);
   assert.equal(c.setTarget(null).state, PARKING_STATE.IDLE);
   assert.equal(PARKING_DEFAULTS.feedbackDeadlineMs, 100);
+});
+
+test('停车交互：普通动作仍可在 5 km/h 内一次完成，过程动作只在 3 km/h 内开放', () => {
+  const immediate = createParkingInteractionController();
+  immediate.setTarget(target({ durationSec: [0.1, 0.2] }));
+  let s = immediate.update({ x: 650, z: -1250, speedKmh: 4.9, dt: 0.016 });
+  assert.equal(s.state, PARKING_STATE.READY);
+  assert.equal(s.target.startSpeedKmh, 5);
+  s = immediate.update({ x: 650, z: -1250, speedKmh: 4.9, dt: 0.016, trigger: true });
+  assert.equal(s.state, PARKING_STATE.COMPLETED);
+  const process = createParkingInteractionController();
+  process.setTarget(target());
+  s = process.update({ x: 650, z: -1250, speedKmh: 3.1, dt: 0.016, trigger: true });
+  assert.equal(s.state, PARKING_STATE.TOO_FAST);
+  assert.equal(s.target.startSpeedKmh, 3);
 });

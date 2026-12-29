@@ -48,7 +48,8 @@ export function createHudController({ hud, radar, settings, missions, parking, v
     if (!ps.target || ps.state === PARKING_STATE.FAR || ps.state === PARKING_STATE.IDLE || ps.state === PARKING_STATE.COMPLETED) {
       hud.setInteraction(null);
     } else if (ps.state === PARKING_STATE.TOO_FAST) {
-      hud.setInteraction({ text: fmt('停稳后可操作'), sub: fmt('减速到 {max} km/h 以下', { max: ps.target.stopSpeedKmh }), showBar: false });
+      const max = ps.target.startSpeedKmh ?? (ps.target.immediate ? ps.target.stopSpeedKmh : ps.target.cancelSpeedKmh);
+      hud.setInteraction({ text: fmt('停稳后可操作'), sub: fmt('减速到 {max} km/h 以下再按', { max }), showBar: false });
     } else if (ps.state === PARKING_STATE.READY) {
       hud.setInteraction({ text: fmt('{key} {action}', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: fmt('移动车辆将取消'), showBar: false });
     } else {

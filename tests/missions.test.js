@@ -5,6 +5,14 @@ import {
   MissionSystem, MISSION_STATUS, MAIN_BATCH_RULES,
 } from '../public/js/missions.js';
 
+function completeWithRoute(missions, id) {
+  const mission = missions.getMission(id);
+  if (mission?.route) {
+    missions.setRouteState(id, { version: mission.route.version, stepIndex: mission.route.steps.length, completed: true, ownerVehicleId: null });
+  }
+  return missions.complete(id);
+}
+
 test('任务数据覆盖 6 条主线和 7 条可选任务', () => {
   const main = MISSION_DATA.filter((m) => m.type === 'main');
   const optional = MISSION_DATA.filter((m) => m.type === 'optional');
@@ -67,7 +75,7 @@ test('北杆提前完成立即解锁皮卡且不依赖 M01/M02', () => {
 
 test('批次 2 在批次 1 任意完成两个后开放', () => {
   const missions = new MissionSystem();
-  missions.complete('M01');
+  completeWithRoute(missions, 'M01');
   assert.equal(missions.isBatchOpen(2), false);
   missions.complete('M03');
   assert.equal(missions.isBatchOpen(2), true);
@@ -97,7 +105,7 @@ test('related main mission can discover optional mission', () => {
   const missions = new MissionSystem();
   missions.discover('O03', 'related:main:M04', { relatedMainId: 'M04' });
   assert.equal(missions.getStatus('O03'), MISSION_STATUS.HIDDEN);
-  missions.complete('M01');
+  completeWithRoute(missions, 'M01');
   missions.complete('M03');
   missions.complete('M04');
   assert.equal(missions.getStatus('O03'), MISSION_STATUS.AVAILABLE);
@@ -118,7 +126,7 @@ test('隐藏和已完成任务不可追踪', () => {
   const missions = new MissionSystem();
   assert.equal(missions.track('O01').ok, false);
   assert.equal(missions.track('O01').reason, 'mission.hidden');
-  missions.complete('M01');
+  completeWithRoute(missions, 'M01');
   assert.equal(missions.track('M01').ok, false);
   assert.equal(missions.track('M01').reason, 'mission.completed');
 });
@@ -126,7 +134,7 @@ test('隐藏和已完成任务不可追踪', () => {
 test('任务在完成入口当场结算，不产生交付或重玩步骤', () => {
   const missions = new MissionSystem();
   missions.track('M02');
-  const result = missions.complete('M02');
+  const result = completeWithRoute(missions, 'M02');
   assert.equal(result.ok, true);
   assert.equal(missions.getTracked(), null);
   assert.equal(missions.getStatus('M02'), MISSION_STATUS.COMPLETED);

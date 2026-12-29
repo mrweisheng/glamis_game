@@ -9,11 +9,11 @@ const step = (id, text, target) => ({ id, objectiveText: text, targets: [target]
 
 test('任务目标接口：没有 route 的任务保持现场交互语义', () => {
   const missions = new MissionSystem();
-  const obj = missions.getObjective('M01');
+  const obj = missions.getObjective('M03');
   assert.equal(obj.kind, 'onsite');
-  assert.equal(obj.textKey, 'mission.m01.objective');
+  assert.equal(obj.textKey, 'mission.m03.objective');
   assert.equal(obj.canInteract, true);
-  assert.deepEqual(obj.point, MISSION_BY_ID.M01.interaction.point);
+  assert.deepEqual(obj.point, MISSION_BY_ID.M03.interaction.point);
 });
 
 test('路线任务：路线未完成不能直接结算，getObjective 跟随当前阶段，存读档保留进度', () => {
