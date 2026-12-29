@@ -599,24 +599,34 @@ async function main() {
       radiusM: animation.radius, durationSec: animation.durationSec,
       onDone: () => { exploration.commitNode(nodeId); },
     });
-    // 声音与动画同帧开始；动画起不来时当场写入位图，位图不会漏。
-    if (started) sfx.play('node.pulse', { durationSec: animation.durationSec });
-    else exploration.commitNode(nodeId);
+    // 扩散动画只负责视觉：结果音由任务完成事件统一播放一次，不叠加节点音。
+    if (!started) exploration.commitNode(nodeId);
   }
   function handleMissionEvent(ev) {
     const m = ev.missionId ? MISSION_BY_ID[ev.missionId] : null;
     if (ev.type === MISSION_EVENT.COMPLETED && m) {
-      // 北杆完成紧接着会弹出“新车辆已解锁”横幅，避免两层横幅叠加。
-      if (m.id === 'M03') toast(fmt('北杆已恢复通电'));
-      else hud.showBanner({ title: fmt('任务完成'), body: fmt('任务完成：{title}', { title: T(m.titleKey) }) });
-      hud.showRecordCard({ title: fmt('现场记录'), body: m.recordText || T(m.objectiveKey), hint: fmt('按 {key} 关闭', { key: keyLabel('interact') }), seconds: 12 });
-      sfx.play('mission.complete');
+      // 一个完成事件只呈现一张结果卡：结果句 + 解锁/探索变化合并，不再叠加横幅、Toast 与第二个关闭框。
+      const lines = [m.recordText || T(m.objectiveKey)];
+      if (m.unlocksVehicle === 'pickup') {
+        lines.push(pickupAvailable
+          ? fmt('皮卡已经可用：按 {key} 打开地图就能换车，不必现在切换。', { key: keyLabel('map') })
+          : fmt('皮卡资产加载失败，解锁状态已保留；请重新加载后再使用。'));
+      }
       const node = exploration.activateNode(`mission:${m.id}`, m.position.x, m.position.z, m.nodeType || 'normal');
-      if (node.activated && node.radius > 0) toast(T(NODE_TOAST[m.nodeType] || 'map.node.facility', { r: node.radius }));
+      if (node.activated && node.radius > 0) lines.push(fmt('探索范围已点亮 +{r} 米。', { r: node.radius }));
+      hud.showRecordCard({
+        title: fmt('现场记录'),
+        body: lines.join(' '),
+        hint: fmt('按 {key} 关闭', { key: keyLabel('interact') }),
+        seconds: 14,
+      });
+      sfx.play('mission.complete', { variant: m.id === 'M03' ? 'northPole' : undefined });
       if (node.activated) startNodePulse(node.animation);
     } else if (ev.type === MISSION_EVENT.VEHICLE_UNLOCKED) {
       slots.unlock(ev.vehicleId);
       syncVehicleVisual(ev.vehicleId);
+      // 北杆的解锁文案已合并进现场记录卡，不再重复弹横幅与第二组音效。
+      if (ev.missionId === 'M03') return;
       if (ev.vehicleId === VEHICLE_PICKUP && !pickupAvailable) {
         toast('皮卡资产加载失败，解锁状态已保留；请重新加载后再使用');
       } else {
@@ -624,9 +634,9 @@ async function main() {
         sfx.play('unlock');
       }
     } else if (ev.type === MISSION_EVENT.BATCH_UNLOCKED) {
-      toast(fmt('新的主线任务已开放'));
+      if (!hud.isRecordCardOpen()) toast(fmt('新的主线任务已开放'));
     } else if (ev.type === MISSION_EVENT.DISCOVERED && m) {
-      toast(fmt('发现可选任务：{title}', { title: T(m.titleKey) }));
+      if (!hud.isRecordCardOpen()) toast(fmt('发现可选任务：{title}', { title: T(m.titleKey) }));
       sfx.play('mission.discover');
     }
   }
@@ -645,15 +655,19 @@ async function main() {
   // ---- 停车交互 ----
   const parking = createParkingInteractionController({
     onEvent: (ev) => {
-      if (ev.type === PARKING_EVENT.FEEDBACK) { sfx.play('parking.press'); return; }   // 按下后 100 ms 内给出反馈
+      if (ev.type === PARKING_EVENT.FEEDBACK) {
+        // 即时动作的结果音与结算同帧，不再额外叠一次按键声；过程动作才播按下反馈。
+        if (!parking.getState().immediate) sfx.play('parking.press');
+        return;
+      }
       if (ev.type === PARKING_EVENT.STARTED) { if (!parking.getState().immediate) sfx.play('parking.loop'); return; }
       if (ev.type === PARKING_EVENT.CANCELLED) { sfx.stop('parking.loop'); toast(fmt('已取消，可重新操作')); return; }   // 取消没有惩罚音
       if (ev.type === PARKING_EVENT.COMPLETED) {
         sfx.stop('parking.loop');
         const m = ev.record || MISSION_BY_ID[parkingTargetId];
-        sfx.play('parking.done', { variant: m && m.id === 'M03' ? 'northPole' : undefined });
         parkingTargetId = null;
         parking.setTarget(null);
+        // 结果音统一由任务完成事件播放一次（北杆带通电低频），不叠停车成功声。
         if (m) completeMission(m.id);
       }
     },
@@ -1319,7 +1333,7 @@ async function main() {
 
     // HUD
     hudCtrl.updateFrameHud(dt, car, bots);
-    worldProps.update(dt);
+    worldProps.update(dt, car.pos);
     landmarks.update(dt, light.night);
     if (model.live) {
       _f.set(0, 0, 1).applyQuaternion(car.quat);

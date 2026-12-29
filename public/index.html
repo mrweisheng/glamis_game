@@ -147,11 +147,12 @@
   .menu-focus.focus, .menu-panel button:focus-visible, .menu-panel input:focus-visible, .map-item.focus { outline: 2px solid #ffcf7a; outline-offset: 2px; }
 
   /* 标题页：世界在背后预加载并暂停 */
-  #title { position: fixed; inset: 0; z-index: 12; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    background: radial-gradient(ellipse at 50% 115%, rgba(120,76,40,.7) 0%, rgba(26,17,10,.86) 48%, rgba(8,5,3,.94) 100%); text-align: center; }
+  #title { position: fixed; inset: 0; z-index: 12; display: none; flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px;
+    box-sizing: border-box; padding-left: clamp(28px, 9vw, 140px); padding-right: 24px;
+    background: linear-gradient(90deg, rgba(8,5,3,.9) 0%, rgba(8,5,3,.66) 36%, rgba(8,5,3,.2) 66%, rgba(8,5,3,.36) 100%); text-align: left; }
   #title.open { display: flex; }
   body.title-open #hud, body.title-open #mission-hud, body.title-open #drive-hud, body.title-open #radarwrap, body.title-open #help, body.title-open #players, body.title-open #topleft, body.title-open #toast, body.title-open #interact, body.title-open #banner, body.title-open #record-card { opacity: 0; pointer-events: none; }
-  #title h1 { margin: 0; font-size: 64px; letter-spacing: 10px; font-weight: 900; line-height: 1; text-shadow: 0 6px 40px rgba(0,0,0,.7); }
+  #title h1 { margin: 0; font-size: clamp(52px, 5.6vw, 84px); letter-spacing: 10px; font-weight: 900; line-height: 1; text-shadow: 0 6px 40px rgba(0,0,0,.7); }
   #title h2 { margin: 4px 0 0; font-size: 24px; letter-spacing: 8px; font-weight: 600; color: #ffcf7a; }
   #title .subtitle { margin: 0; font-size: 13px; letter-spacing: 2px; opacity: .75; }
   #title-slot { margin-top: 18px; padding: 8px 18px; border-radius: 999px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,207,122,.22); font-size: 13px; opacity: .92; }

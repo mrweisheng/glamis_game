@@ -73,7 +73,7 @@ const SETTINGS_PAGE_ITEMS = [
   { key: 'sandTex', label: '实拍沙地贴图', type: 'choice', options: [['off', '关闭'], ['patch', '起点测试区域'], ['all', '全图']], hint: 'Poly Haven 扫描的真实沙地贴图。低配电脑建议关闭。' },
   { key: 'liveMirrors', label: '实时后视镜（座舱）', type: 'choice', options: [[true, '开启'], [false, '关闭']], hint: '后视镜中的真实反射画面。座舱视角卡顿时可关闭。' },
   { key: 'driverArms', label: '车手手臂（座舱）', type: 'choice', options: [[true, '显示'], [false, '隐藏']], hint: '驾驶位视角中握着方向盘的手臂和手套。' },
-  { key: 'scenery', label: '沙漠营地场景', type: 'choice', options: [['auto', '开启'], [false, '关闭']], hint: '在 Glamis Flats 和 Osborne Overlook 显示房车、旗子和停放的沙地车' },
+  { key: 'scenery', label: '沙漠营地场景', type: 'choice', options: [['auto', '开启'], [false, '关闭']], hint: '在平原道班房与岩坡观景台附近显示房车、旗子和停放的沙地车' },
   { key: 'bloom', label: '泛光（辉光）', type: 'choice', options: [['auto', '自动'], [true, '开启'], [false, '关闭']], hint: '夜间灯条、旗杆灯和车灯会发光。自动：极高和高画质下开启' },
   { key: 'heatHaze', label: '热浪扭曲', type: 'choice', options: [['auto', '自动'], [true, '开启'], [false, '关闭']], hint: '正午高温下远处沙面会出现热浪扭曲' },
   { key: 'colorGrade', label: '色彩分级', type: 'choice', options: [['auto', '自动'], [true, '开启'], [false, '关闭']], hint: '更暖的光线、黄金时刻光晕与柔和暗角' },
@@ -131,7 +131,7 @@ export class Menu {
     r.innerHTML = '';
     const panel = el('div', 'menu-panel');
     const head = el('div', 'menu-head');
-    head.append(el('div', 'menu-title', 'GLAMIS'));
+    head.append(el('div', 'menu-title', '格拉米斯'));
     head.append(el('div', 'menu-crumb', this.page === 'root' ? fmt('暂停菜单') : this._pageTitle(this.page)));
     const close = el('button', 'menu-close', fmt('继续'));
     close.type = 'button';

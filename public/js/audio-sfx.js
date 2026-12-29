@@ -176,10 +176,11 @@ const SOUNDS = {
     bus._tone({ f: 660, dur: 0.09, gain: 0.14 });
     bus._tone({ f: 880, dur: 0.14, gain: 0.12, delay: 0.09 });
   },
-  // 任务当场结算：短促确认
-  'mission.complete': (bus) => {
+  // 任务当场结算：短促确认；北杆额外带通电低频尾音（同一事件只播这一组）
+  'mission.complete': (bus, o) => {
     bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.2 });
     bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.18, delay: 0.09 });
+    if (o.variant === 'northPole') bus._tone({ type: 'triangle', f: 60, f2: 45, dur: 0.5, gain: 0.2, delay: 0.05 });
   },
   // 解锁横幅：一次性、克制，不用胜利音乐
   'unlock': (bus) => {

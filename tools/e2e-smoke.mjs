@@ -207,8 +207,11 @@ async function main() {
     parking: window.__game.parking.getState().state,
     target: window.__game.parking.getState().target?.id || null,
     route: window.__game.missions.getRouteState('M01'),
+    labelVisible: window.__game.worldProps.props.find((p) => p.mission.id === 'M01').label.sprite.visible,
+    beaconVisible: window.__game.worldProps.props.find((p) => p.mission.id === 'M01').beacon.visible,
   })`));
   if (nearMission.parking !== 'ready' || nearMission.target !== 'M01' || !nearMission.route?.completed) fail('M01 路线/收车交互未就绪: ' + JSON.stringify(nearMission));
+  if (nearMission.labelVisible || nearMission.beaconVisible) fail('接近现场后追踪光柱与悬浮标签应淡出: ' + JSON.stringify(nearMission));
   evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
   await sleep(400);
   const m01 = JSON.parse(evalJs(`(() => {
@@ -218,8 +221,15 @@ async function main() {
   if (m01.status !== 'completed' || m01.errors.length) fail('M01 现场交互未完成: ' + JSON.stringify(m01));
   const m01Mech = evalJs(`window.__game.worldProps.props.find((p) => p.mission.id === 'M01').mechanismProgress`);
   if (m01Mech !== 1) fail('M01 翻片机构未落到完成位: ' + m01Mech);
-  const m01Record = JSON.parse(evalJs(`JSON.stringify({ record: window.__game.menu.api.getMissionRecord('M01')?.body || '', card: document.getElementById('record-body')?.textContent || '' })`));
-  if (!m01Record.record || m01Record.record !== m01Record.card) fail('M01 完成记录卡应显示结果记录而非目标文案: ' + JSON.stringify(m01Record));
+  const m01Record = JSON.parse(evalJs(`JSON.stringify({
+    record: window.__game.menu.api.getMissionRecord('M01')?.body || '',
+    card: document.getElementById('record-body')?.textContent || '',
+    bannerHidden: document.getElementById('banner').classList.contains('hidden'),
+    recordOpen: !document.getElementById('record-card').classList.contains('hidden'),
+    toast: document.getElementById('toast')?.textContent || '',
+  })`));
+  if (!m01Record.record || !m01Record.card.includes(m01Record.record)) fail('M01 完成记录卡应显示结果记录而非目标文案: ' + JSON.stringify(m01Record));
+  if (!m01Record.bannerHidden || !m01Record.recordOpen || m01Record.toast.includes('核心已点亮')) fail('M01 完成反馈应只保留一张结果卡，不叠加横幅或节点 Toast: ' + JSON.stringify(m01Record));
 
   // M02 路线：从外侧直达泵站不结算，先入碗底、再到泵站台地停稳后才完成。
   evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
@@ -263,6 +273,9 @@ async function main() {
   // 解锁皮卡 → 切车 → 座舱（此前的 P0：皮卡 eye 数组导致相机 NaN 与主循环中断）→ 驾驶 → 4L
   const switched = JSON.parse(evalJs(`(() => {
     window.__game.completeMission('M03');
+    const cardBody = document.getElementById('record-body').textContent;
+    const bannerHidden = document.getElementById('banner').classList.contains('hidden');
+    const toastText = document.getElementById('toast').textContent;
     const ok = window.__game.switchVehicle('pickup');
     window.__game.setCam(2);
     const slot = window.__game.vehicles.pickup;
@@ -270,10 +283,13 @@ async function main() {
       ok, current: window.__game.slots.current, unlocked: window.__game.slots.isUnlocked('pickup'),
       visible: slot.model.root.visible,
       synced: slot.model.root.position.distanceTo(slot.car.pos) < 0.05,
+      cardBody, bannerHidden, toastText,
     });
   })()`));
   if (!switched.ok || switched.current !== 'pickup' || !switched.unlocked) fail('北杆解锁/切车失败: ' + JSON.stringify(switched));
   if (!switched.visible || !switched.synced) fail('皮卡解锁后模型未同步到物理位置: ' + JSON.stringify(switched));
+  if (!switched.cardBody.includes('皮卡已经可用') || !switched.cardBody.includes('探索范围已点亮')) fail('北杆结果卡应合并解锁与探索提示: ' + JSON.stringify(switched));
+  if (!switched.bannerHidden || switched.toastText.includes('核心已点亮')) fail('北杆完成不应再叠加解锁横幅或节点 Toast: ' + JSON.stringify(switched));
   await sleep(700);
   const cockpit = JSON.parse(evalJs(`JSON.stringify({
     cam: window.__game.camera.position.toArray().map(v => Number.isFinite(v)),

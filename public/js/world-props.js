@@ -297,72 +297,70 @@ function makeM02() {
   const g = new THREE.Group();
   const mats = commonMaterials();
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a2a1a });
-  // 4×3 米撬装泵架与停靠台
-  box(g, mats.concrete, 4.2, 0.14, 3.1, 0, 0.07, 0);
-  box(g, mats.darkMetal, 3.9, 0.2, 0.22, 0, 0.26, 0.95);
-  box(g, mats.darkMetal, 3.9, 0.2, 0.22, 0, 0.26, -0.95);
-  for (const x of [-1.6, 0, 1.6]) box(g, mats.darkMetal, 0.18, 0.16, 1.9, x, 0.24, 0);
-  // 主泵蜗壳与法兰
-  const volute = cyl(g, mats.metal, 0.5, 0.5, 0.42, 0.75, 0.9, 0, Math.PI / 2, 0, 0, 18);
+  // 半埋混凝土基座与 4×3 米撬装泵架：厚底座压进沙里，消除近看“悬浮平台”的观感。
+  box(g, mats.concrete, 4.7, 0.7, 3.5, 0, 0.05, 0);
+  box(g, mats.darkMetal, 4.0, 0.22, 0.24, 0, 0.5, 1.0);
+  box(g, mats.darkMetal, 4.0, 0.22, 0.24, 0, 0.5, -1.0);
+  for (const x of [-1.65, 0, 1.65]) box(g, mats.darkMetal, 0.2, 0.18, 2.0, x, 0.48, 0);
+  // 主泵蜗壳与带螺栓法兰
+  const volute = cyl(g, mats.metal, 0.6, 0.6, 0.5, 0.8, 1.18, 0, Math.PI / 2, 0, 0, 20);
   volute.castShadow = true;
-  const flange = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 8, 20), mats.darkMetal);
-  flange.position.set(0.75, 0.9, 0.22); g.add(flange);
+  const flange = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.075, 8, 22), mats.darkMetal);
+  flange.position.set(0.8, 1.18, 0.28); g.add(flange);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    cyl(g, mats.metal, 0.028, 0.028, 0.08, 0.75 + Math.cos(a) * 0.4, 0.9 + Math.sin(a) * 0.4, 0.26, Math.PI / 2, 0, 0, 6);
+    cyl(g, mats.metal, 0.032, 0.032, 0.1, 0.8 + Math.cos(a) * 0.48, 1.18 + Math.sin(a) * 0.48, 0.33, Math.PI / 2, 0, 0, 6);
   }
-  box(g, mats.darkMetal, 0.7, 0.42, 0.6, 0.75, 0.5, 0); // 泵座
+  box(g, mats.darkMetal, 0.9, 0.62, 0.78, 0.8, 0.78, 0); // 泵座
   // 电机与传动护网
-  box(g, mats.rust, 1.15, 0.62, 0.62, -0.85, 0.82, 0);
-  for (let i = 0; i < 4; i++) box(g, mats.metal, 0.04, 0.72, 0.72, -0.1 + i * 0.14, 0.82, 0);
-  box(g, mats.metal, 0.52, 0.05, 0.76, 0.1, 1.2, 0);
-  // 带白色辐条的阀轮（独立旋转组）
+  box(g, mats.rust, 1.3, 0.74, 0.74, -0.95, 1.02, 0);
+  for (let i = 0; i < 4; i++) box(g, mats.metal, 0.045, 0.9, 0.88, -0.05 + i * 0.15, 1.0, 0);
+  box(g, mats.metal, 0.62, 0.055, 0.92, 0.14, 1.52, 0);
+  // 带白色辐条的阀轮（独立旋转组）与偏心把手
   const wheel = new THREE.Group();
-  wheel.position.set(0.75, 1.5, 0.48);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.045, 8, 20), mats.darkMetal);
+  wheel.position.set(0.8, 1.9, 0.62);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 8, 22), mats.darkMetal);
   wheel.add(rim);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.03), mats.white);
-    spoke.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.4, 0.035), mats.white);
+    spoke.position.set(Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0);
     spoke.rotation.z = a - Math.PI / 2;
     wheel.add(spoke);
   }
-  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), mats.metal);
-  wheel.add(hub);
-  // 偏心把手
-  const handle = cyl(wheel, mats.rust, 0.025, 0.025, 0.16, 0, 0.34, 0, 0, 0, 0, 6);
+  wheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), mats.metal));
+  cyl(wheel, mats.rust, 0.028, 0.028, 0.2, 0, 0.42, 0, 0, 0, 0, 6);
   g.add(wheel);
   // 大指针压力表
-  const gaugeY = 1.72, gaugeZ = 0.34;
-  const gaugeFace = new THREE.Mesh(new THREE.CircleGeometry(0.24, 22), new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55, side: THREE.DoubleSide }));
-  gaugeFace.position.set(-0.05, gaugeY, gaugeZ); g.add(gaugeFace);
-  const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.028, 8, 22), mats.darkMetal);
-  bezel.position.set(-0.05, gaugeY, gaugeZ + 0.01); g.add(bezel);
+  const gaugeY = 2.12, gaugeZ = 0.44;
+  const gaugeFace = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55, side: THREE.DoubleSide }));
+  gaugeFace.position.set(-0.15, gaugeY, gaugeZ); g.add(gaugeFace);
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.035, 8, 24), mats.darkMetal);
+  bezel.position.set(-0.15, gaugeY, gaugeZ + 0.012); g.add(bezel);
   const needle = new THREE.Group();
-  needle.position.set(-0.05, gaugeY, gaugeZ + 0.025);
+  needle.position.set(-0.15, gaugeY, gaugeZ + 0.03);
   needle.rotation.z = -1.1;
-  const needleMesh = box(needle, new THREE.MeshBasicMaterial({ color: 0xff7a3c }), 0.025, 0.17, 0.015, 0, 0.085, 0);
+  box(needle, new THREE.MeshBasicMaterial({ color: 0xff7a3c }), 0.03, 0.21, 0.018, 0, 0.105, 0);
   g.add(needle);
-  cyl(g, mats.darkMetal, 0.04, 0.04, 0.55, -0.05, gaugeY - 0.42, gaugeZ - 0.05, 0, 0, 0, 8);
-  // 两根露出沙面的弯管，从碗底方向就提示出口
-  const arc1 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 14, Math.PI * 0.55), mats.rust);
-  arc1.position.set(-1.55, 0.75, 0.15); arc1.rotation.set(0, 0.35, -0.2); g.add(arc1);
-  const arc2 = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.065, 8, 14, Math.PI * 0.5), mats.darkMetal);
-  arc2.position.set(1.7, 0.62, -0.25); arc2.rotation.set(0, -0.4, 0.35); g.add(arc2);
-  // 出口反光板：完成后翻面
-  cyl(g, mats.wood, 0.035, 0.04, 1.6, -1.5, 1.05, -0.6, 0, 0, 0, 6);
+  cyl(g, mats.darkMetal, 0.05, 0.05, 0.7, -0.15, gaugeY - 0.52, gaugeZ - 0.08, 0, 0, 0, 8);
+  // 两根露出沙面的粗弯管，从碗底和台地外侧都提示出口方向
+  const arc1 = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.1, 8, 16, Math.PI * 0.55), mats.rust);
+  arc1.position.set(-1.65, 0.85, 0.2); arc1.rotation.set(0, 0.35, -0.2); g.add(arc1);
+  const arc2 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.085, 8, 16, Math.PI * 0.5), mats.darkMetal);
+  arc2.position.set(1.85, 0.72, -0.3); arc2.rotation.set(0, -0.4, 0.35); g.add(arc2);
+  // 出口反光板：完成后翻面，面向停车带
+  cyl(g, mats.wood, 0.045, 0.055, 2.0, -1.75, 1.25, -0.78, 0, 0, 0, 8);
   const reflector = new THREE.Group();
-  reflector.position.set(-1.5, 1.55, -0.56);
-  const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.52), new THREE.MeshStandardMaterial({ map: reflectorTexture(), roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide }));
+  reflector.position.set(-1.75, 1.88, -0.72);
+  const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.64), new THREE.MeshStandardMaterial({ map: reflectorTexture(), roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide }));
   reflector.add(panelMesh);
   reflector.rotation.y = Math.PI * 0.85;
   g.add(reflector);
   // 状态灯
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), lampMat);
-  lamp.position.set(-1.5, 1.9, -0.6); g.add(lamp);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8), lampMat);
+  lamp.position.set(-1.75, 2.32, -0.78); g.add(lamp);
   const glow = makeGlow(0xffb34d, 2.2); glow.position.copy(lamp.position); g.add(glow);
-  const label = makeLabel(); label.sprite.position.set(0, 4.1, 0); g.add(label.sprite);
+  const label = makeLabel(); label.sprite.position.set(0, 4.5, 0); g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a); g.add(beacon);
   return { group: g, label, beacon, lampMat, glows: [glow], mechanism: { wheel, needle, reflector } };
 }
@@ -606,13 +604,32 @@ export function createWorldProps({ scene, terrainData, missions }) {
   sync();
 
   let t = 0;
-  function update(dt) {
+  function update(dt, viewPos = null) {
     t += dt;
     sync();
+    const hasView = !!(viewPos && Number.isFinite(viewPos.x) && Number.isFinite(viewPos.z));
     for (const p of props) {
-      if (!p.beacon.visible) continue;
-      const base = p.tracked ? 0.2 : 0.07;
-      p.beacon.material.opacity = base * (p.tracked ? (0.82 + 0.18 * Math.sin(t * 2.4)) : 1);
+      const tracked = p.tracked === true;
+      const done = p.state === MISSION_STATUS.COMPLETED;
+      const hidden = p.state === MISSION_STATUS.HIDDEN;
+      if (hasView) {
+        const d = Math.hypot(viewPos.x - p.point.x, viewPos.z - p.point.z);
+        // 未发现/未追踪不立光柱、不挂悬浮字；追踪时远处才保留辅助标记，接近主体后淡出。
+        const labelFade = tracked && !done ? clamp01((d - 28) / 42) : 0;
+        p.label.sprite.visible = labelFade > 0.02;
+        p.label.sprite.material.opacity = labelFade;
+        p.beacon.visible = tracked && !done && !hidden && d > 48;
+        if (p.beacon.visible) {
+          const beaconFade = clamp01((d - 45) / 55);
+          const base = tracked ? 0.2 : 0.07;
+          p.beacon.material.opacity = base * beaconFade * (tracked ? (0.82 + 0.18 * Math.sin(t * 2.4)) : 1);
+        }
+      } else {
+        // 没有视角位置时（例如初始化）按任务状态给出保守值，不显示未追踪光柱。
+        p.label.sprite.visible = tracked && !done;
+        p.label.sprite.material.opacity = tracked && !done ? 1 : 0;
+        p.beacon.visible = tracked && !done && !hidden;
+      }
     }
   }
 

@@ -76,6 +76,8 @@ export class HudUI {
 
   showBanner({ title, body = '', hint = '', seconds = 6 } = {}) {
     if (!title) return;
+    // 结果确认面互斥：同一时刻只保留一个需要玩家确认的横幅/记录卡。
+    this.hideRecordCard();
     this.bannerTitle.textContent = title;
     this.bannerBody.textContent = body;
     this.bannerHint.textContent = hint;
@@ -92,6 +94,7 @@ export class HudUI {
 
   showRecordCard({ title, body = '', hint = '', seconds = 12 } = {}) {
     if (!title) return;
+    this.hideBanner();
     this.recordTitle.textContent = title;
     this.recordBody.textContent = body;
     this.recordHint.textContent = hint;
