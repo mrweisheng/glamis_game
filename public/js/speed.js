@@ -40,9 +40,8 @@ export function forwardSpeedKmh(vehicle) {
   return finite(v) ? v * 3.6 : 0;
 }
 
-// 候选稳定位置：连续 1 秒（由调用方计时）满足至少三轮着地、车体正立、低速、低侧滑、
-// 低角速度、非深陷、坡度平缓、前方有可驶出空间。缺省字段按安全值处理便于纯函数测试。
-export function evaluateStableCandidate(candidate = {}) {
+// 稳定点的便宜运动条件：逐帧先查，全部通过后才允许调用方采样地形。
+export function evaluateStableMotion(candidate = {}) {
   const {
     groundedCount = 0,
     upY = 0,
@@ -51,8 +50,6 @@ export function evaluateStableCandidate(candidate = {}) {
     maxSideslip = Infinity,
     hullContact = Infinity,
     maxSink = Infinity,
-    slopeNormalY = 0,
-    aheadRise = Infinity,
   } = candidate;
   const L = LOW_SPEED_LIMITS;
   if (!(groundedCount >= 3)) return false;
@@ -62,7 +59,27 @@ export function evaluateStableCandidate(candidate = {}) {
   if (!(maxSideslip >= 0 && maxSideslip <= L.stableMaxSideslip)) return false;
   if (!(hullContact >= 0 && hullContact <= L.stableMaxHullContact)) return false;
   if (!(maxSink >= 0 && maxSink <= L.stableMaxSink)) return false;
+  return true;
+}
+
+export function evaluateStableTerrain({ slopeNormalY = 0, aheadRise = Infinity } = {}) {
+  const L = LOW_SPEED_LIMITS;
   if (!(slopeNormalY >= L.stableMinSlopeNormalY)) return false;
   if (!Number.isFinite(aheadRise) || Math.abs(aheadRise) > L.stableMaxAheadRise) return false;
   return true;
+}
+
+// 候选稳定位置：至少三轮着地、正立、低速、低侧滑、低角速度、非深陷、坡度平缓且前方可驶出。
+export function evaluateStableCandidate(candidate = {}) {
+  return evaluateStableMotion(candidate) && evaluateStableTerrain(candidate);
+}
+
+// 稳定锚累计器：必须连续满足有效条件满 1 秒；任一帧失败立即清零，确认后从头累计。
+export function advanceStableHold(heldSec = 0, dt = 0, valid = false, durationSec = 1) {
+  const duration = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 1;
+  if (valid !== true || !Number.isFinite(dt) || dt <= 0) return { heldSec: 0, confirmed: false };
+  const prior = Number.isFinite(heldSec) && heldSec > 0 ? heldSec : 0;
+  const next = prior + dt;
+  if (next >= duration) return { heldSec: 0, confirmed: true };
+  return { heldSec: next, confirmed: false };
 }

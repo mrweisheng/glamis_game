@@ -134,6 +134,10 @@ async function main() {
       tracked: window.__game.missions.getTracked()?.id || null,
       props: window.__game.worldProps.props.length,
       northPole: !!window.__game.worldProps.props.find(p => p.isNorthPole),
+      northSite: (() => { const p = window.__game.worldProps.props.find((x) => x.isNorthPole); return { anchorFinite: Number.isFinite(p?.anchor?.x) && Number.isFinite(p?.anchor?.z), hasLight: !!p?.pointLight }; })(),
+      pickupCockpitLight: window.__game.vehicles.pickup.model.live?.cockpitLight !== undefined,
+      pickupPrewarm: window.__game.pickupPrewarm?.ran === true,
+      m01GateFlagsAligned: (() => { const gate = window.__game.missions.getMission('M01').route.steps[0].targets[0]; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === 'm01-route-gate-flag') flags.push(o); }); const ends = [gate.a, gate.b]; return flags.length === 2 && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); })(),
       gpuHidden: document.getElementById('gpu')?.style.display === 'none',
       landmarks: window.__game.landmarks?.groups?.length + window.__game.landmarks?.flags?.length + window.__game.landmarks?.birds?.length,
       bushes: !!bushes && bushes.geometry.attributes.position.count > 1000,
@@ -158,6 +162,9 @@ async function main() {
   if (!mechById.M01.includes('flip') || !mechById.M01.includes('roofFlag')) fail('M01 计程棚机构节点不完整: ' + setup);
   if (!mechById.M02.includes('wheel') || !mechById.M02.includes('needle') || !mechById.M02.includes('reflector')) fail('M02 泵站机构节点不完整: ' + setup);
   if (!mechById.M03.includes('wheel') || !mechById.M03.includes('indicator')) fail('M03 北杆机构节点不完整: ' + setup);
+  if (!s.northSite.anchorFinite || !s.northSite.hasLight) fail('M03 北杆坐标锚与点光未分开保存: ' + setup);
+  if (s.pickupCockpitLight) fail('皮卡风挡前视不应创建零强度座舱点光: ' + setup);
+  if (!s.m01GateFlagsAligned) fail('M01 可见高旗未与路线真门端点对齐: ' + setup);
 
   // 地图打开/暂停/缩放
   ab(['press', 'Tab']);
@@ -239,13 +246,26 @@ async function main() {
   if (!m01Record.record || !m01Record.card.includes(m01Record.record)) fail('M01 完成记录卡应显示结果记录而非目标文案: ' + JSON.stringify(m01Record));
   if (!m01Record.bannerHidden || !m01Record.recordOpen || m01Record.toast.includes('核心已点亮')) fail('M01 完成反馈应只保留一张结果卡，不叠加横幅或节点 Toast: ' + JSON.stringify(m01Record));
 
-  // M02 路线：从外侧直达泵站不结算，先入碗底、再到泵站台地停稳后才完成。
+  // M02 路线：从外侧直达泵站、台地短挪都不结算；必须下低区、正向穿宽出口门，再到台地停稳。
   evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
   await sleep(350);
   const m02Direct = evalJs(`window.__game.parking.getState().target?.id || null`);
-  if (m02Direct === 'M02') fail('M02 未进碗底不应开放泵站停车');
-  evalJs(`(() => { const g = window.__game, bowl = g.missions.getMission('M02').route.steps[0].targets[0].center; g.car.reset(bowl.x, bowl.z, 0); return true; })()`);
+  if (m02Direct === 'M02') fail('M02 未进低区不应开放泵站停车');
+  evalJs(`(() => {
+    const g = window.__game, route = g.missions.getMission('M02').route;
+    const bowl = route.steps[0].targets[0].center;
+    g.car.reset(bowl.x, bowl.z, 0);
+    return true;
+  })()`);
   await sleep(300);
+  evalJs(`(() => {
+    const g = window.__game, route = g.missions.getMission('M02').route;
+    const gate = route.steps[1].targets[0];
+    const cx = (gate.a.x + gate.b.x) * 0.5, cz = (gate.a.z + gate.b.z) * 0.5;
+    g.car.reset(cx + gate.normal.x * 6, cz + gate.normal.z * 6, 0);
+    return true;
+  })()`);
+  await sleep(350);
   evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
   await sleep(500);
   const nearM02 = JSON.parse(evalJs(`JSON.stringify({
@@ -357,13 +377,41 @@ async function main() {
   await sleep(250);
   if (evalJs(`window.__game.titleScreen.isOpen()`)) fail('从标题页再次进入失败');
 
-  // 渲染上下文丢失：必须锁存故障、停止主循环并显示纯 DOM 恢复层。
+  // 渲染上下文丢失：必须锁存故障、停输入/自动保存/写入入口并显示纯 DOM 恢复层。
+  const faultBefore = JSON.parse(evalJs(`JSON.stringify({
+    mode: window.__game.slots.getDriveMode('pickup'),
+    raw: localStorage.getItem('glamis-save-slot-1'),
+    backup: localStorage.getItem('glamis-save-slot-1:b'),
+  })`));
   const faultStarted = JSON.parse(evalJs(`(() => { const gl = window.__game.renderer.getContext(); const ext = gl.getExtension('WEBGL_lose_context'); if (!ext) return JSON.stringify({ skipped: true }); ext.loseContext(); return JSON.stringify({ skipped: false }); })()`));
   let fault = null;
   if (!faultStarted.skipped) {
     await sleep(500);
-    fault = JSON.parse(evalJs(`JSON.stringify({ active: window.__game.renderFault, overlay: document.getElementById('render-fault')?.classList.contains('open'), aria: document.getElementById('render-fault')?.getAttribute('aria-hidden'), text: document.getElementById('render-fault-text')?.textContent || '' })`));
+    evalJs(`(() => {
+      const g = window.__game;
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyX' }));
+      g.toggleDriveMode();
+      return true;
+    })()`);
+    await sleep(250);
+    fault = JSON.parse(evalJs(`JSON.stringify({
+      active: window.__game.renderFault,
+      overlay: document.getElementById('render-fault')?.classList.contains('open'),
+      aria: document.getElementById('render-fault')?.getAttribute('aria-hidden'),
+      text: document.getElementById('render-fault-text')?.textContent || '',
+      paused: window.__game.paused,
+      autoSaver: window.__game.autoSaver.isRunning(),
+      saveReason: window.__game.saveNow()?.reason || null,
+      mode: window.__game.slots.getDriveMode('pickup'),
+      raw: localStorage.getItem('glamis-save-slot-1'),
+      backup: localStorage.getItem('glamis-save-slot-1:b'),
+    })`));
     if (!fault.active || !fault.overlay || fault.aria !== 'false') fail('渲染故障未锁存或恢复层未显示: ' + JSON.stringify(fault));
+    if (!fault.paused || fault.autoSaver || fault.saveReason !== 'save.renderFault') fail('渲染故障后仍可推进、自动保存或写入: ' + JSON.stringify(fault));
+    const sameStorage = fault.raw === faultBefore.raw && fault.backup === faultBefore.backup;
+    delete fault.raw; delete fault.backup;
+    if (fault.mode !== faultBefore.mode || !sameStorage) fail('渲染故障后键盘/接口仍改变存档或四驱模式: ' + JSON.stringify({ modeBefore: faultBefore.mode, modeAfter: fault.mode, sameStorage }));
   }
 
   console.log('SMOKE PASS:', JSON.stringify({ title, map, nearMission, nearM02, m01, m02, cockpit, drove, driven, restored, fault }));

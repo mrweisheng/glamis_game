@@ -2,7 +2,7 @@
 // 纯逻辑模块，不直接依赖 DOM；浏览器 localStorage 与 Node 测试存储均可注入。
 // 每槽使用双副本（A = 旧版主键，B = 备用键）加单键有效指针：
 // 写入先写非活动副本并回读校验，最后切换指针；任一时刻至少保留上一份有效副本。
-import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN } from './mission-data.js';
+import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN, getNewGameStart } from './mission-data.js';
 import { MISSION_STATUS } from './mission-status.js';
 import { STABLE_FORBIDDEN_RADIUS_M, PICKUP_RECOVERY_ANCHOR } from './vehicle-slots.js';
 
@@ -363,18 +363,25 @@ export function normalizeSnapshot(raw, options = {}) {
 
 export function createEmptySnapshot(options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const start = getNewGameStart();
+  // 新档不是“没有任务状态的空对象”：显式写入开局追踪与批次 1 可用状态，
+  // 让空槽直开和新建后刷新遵循同一套初始朝向、任务与稳定锚。
+  const status = {};
+  for (const m of MISSION_DATA) {
+    if (m.type === 'main' && m.batch === 1) status[m.id] = m.id === start.trackedId ? 'tracked' : 'available';
+  }
   return normalizeSnapshot({
     version: SAVE_VERSION,
     savedAt: now,
     playTimeSec: 0,
-    missions: {},
+    missions: { version: 1, status, trackedId: start.trackedId },
     exploration: {},
     unlockedVehicles: ['sandrail'],
     currentVehicle: 'sandrail',
     vehicles: {
       sandrail: {
-        position: { x: 940, y: 0, z: -800 },
-        yaw: 0,
+        position: { x: start.x, y: 0, z: start.z },
+        yaw: start.yaw,
         physics: {},
         driveMode: null,
       },
@@ -388,7 +395,7 @@ export function createEmptySnapshot(options = {}) {
     worldChanges: [],
     nodes: {},
     lastStablePositions: {
-      sandrail: { x: 940, y: 0, z: -800, yaw: 0 },
+      sandrail: { x: start.x, y: 0, z: start.z, yaw: start.yaw },
       pickup: { x: PICKUP_RECOVERY_ANCHOR.x, y: 0, z: PICKUP_RECOVERY_ANCHOR.z, yaw: 0 },
     },
     settings: { gameplay: {} },
@@ -721,6 +728,7 @@ export function createAutoSaver(options = {}) {
     setIntervalFn = globalThis.setInterval,
     clearIntervalFn = globalThis.clearInterval,
     onError = null,
+    onSuccess = null,
   } = options;
   const delay = Number.isFinite(intervalMs) && intervalMs > 0
     ? intervalMs
@@ -747,7 +755,8 @@ export function createAutoSaver(options = {}) {
       return failure;
     }
     const result = manager.save(n, snapshot);
-    if (!result.ok && typeof onError === 'function') onError(result);
+    if (result.ok) { if (typeof onSuccess === 'function') onSuccess(result); }
+    else if (typeof onError === 'function') onError(result);
     return result;
   }
 

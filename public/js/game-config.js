@@ -1,4 +1,5 @@
 // 顶层画质配置、像素预算与出生点常量。
+import { INITIAL_SPAWN } from './mission-data.js';
 const DEVICE_DPR = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
   ? window.devicePixelRatio
   : 1;
@@ -12,7 +13,13 @@ export const QUALITY = {
   low: { pixelRatio: 1, pixelBudget: 1.5e6, shadow: 2048, shadowBox: 60, patchRes: 32, leafSize: 16, lodRange0: 32, gradRes: 2048, sunShadowRes: 1024, deformRes: 1024, deformTexel: 0.1, farRes: 2048, farTexel: 0.22, grains: 8000, dust: 1200, msaa: false, aniso: 4 },
 };
 
-export const SPAWN = { x: 940, z: -800 };
+export const SPAWN = INITIAL_SPAWN;
+
+// 皮卡当前只有风挡前视、没有真实座舱内饰；不创建仅靠可见性触发的零强度点光。
+// 真正需要局部补光的车型应在未来拥有内饰后再显式接入固定灯预算，避免解锁帧新增灯数。
+export function shouldCreateCockpitPointLight(model = {}) {
+  return !model.cabin && model.id !== 'pickup';
+}
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finitePositive = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback);

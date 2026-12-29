@@ -64,15 +64,24 @@ export function createPersistence({
     onSaveState?.({ ok, lastSaveAt, error: lastSaveError, readOnly, readOnlyReason, ...extra });
   }
 
+  // 定时保存与手动保存统一从这两个出口回报，避免页首成功时间与槽摘要各说各话。
+  function handleSaveSuccess(result) {
+    lastSaveAt = result?.savedAt ?? Date.now();
+    lastSaveError = null;
+    reportState(true, { result });
+  }
+  function handleSaveFailure(result) {
+    lastSaveError = result;
+    if (onError) onError(result); else console.warn('自动保存失败', result);
+    reportState(false, { error: result });
+  }
+
   const autoSaver = createAutoSaver({
     manager: saveManager,
     getSnapshot: buildSnapshot,
     intervalMs: 45000,
-    onError: (e) => {
-      lastSaveError = e;
-      if (onError) onError(e); else console.warn('自动保存失败', e);
-      reportState(false, { error: e });
-    },
+    onSuccess: handleSaveSuccess,
+    onError: handleSaveFailure,
   });
 
   function saveNow(slot = activeSlot) {
@@ -83,15 +92,7 @@ export function createPersistence({
       return res;
     }
     if (!autosaveEnabled) return { ok: false, slot, reason: 'save.paused' };
-    const res = autoSaver.flush(slot);
-    if (res.ok) {
-      lastSaveAt = res.savedAt;
-      lastSaveError = null;
-    } else {
-      lastSaveError = res;
-    }
-    reportState(res.ok, { result: res });
-    return res;
+    return autoSaver.flush(slot);
   }
   function setActiveSlot(slot) {
     activeSlot = slot;

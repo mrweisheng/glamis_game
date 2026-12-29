@@ -1,12 +1,12 @@
 // 双车独立状态槽（纯逻辑）：解锁判定、当前车辆、每车四驱模式、最近稳定位置与存档序列化。
 // 不依赖 DOM / three.js / 物理实现；物理对象与模型由主程序按槽位各自持有。
 // 切车只切换“当前车辆”指针，绝不复制另一辆车的坐标、朝向或物理状态。
-import { MISSION_BY_ID, PICKUP_SPAWN } from './mission-data.js';
+import { MISSION_BY_ID, PICKUP_SPAWN, INITIAL_SPAWN } from './mission-data.js';
 
 export const VEHICLE_SANDRAIL = 'sandrail';
 export const VEHICLE_PICKUP = 'pickup';
 export const VEHICLE_IDS = Object.freeze([VEHICLE_SANDRAIL, VEHICLE_PICKUP]);
-export const SANDRAIL_SPAWN = Object.freeze({ x: 940, z: -800 });
+export const SANDRAIL_SPAWN = INITIAL_SPAWN;
 // 皮卡脱困安全锚（候选）：位于北杆禁区 60 m 之外、实测 8 m 圈 P90 坡度约 4.2° 的平缓地，
 // 避免稳定点为空的存档按固定落点回退时把车送回北杆附近。解锁落点仍由 PICKUP_SPAWN 决定。
 export const PICKUP_RECOVERY_ANCHOR = Object.freeze({ x: 760, z: -1250 });

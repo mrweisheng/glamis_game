@@ -240,9 +240,7 @@ function makeM01() {
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a2a1a });
   // 压实停靠位与半埋基座
   box(g, mats.concrete, 4.2, 0.16, 3.0, 0, 0.08, 0);
-  // 入口旗阵中的两面高旗
-  makeFlagPole(g, mats, -1.9, 0.5, 4.0);
-  makeFlagPole(g, mats, 1.9, 0.5, 3.6);
+  // 入口高旗由路线第一道方向门的真实端点生成，不再堆在计程棚旁误导玩家。
   // 右侧两道由高到低的收油折角板
   const stripeMat = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide });
   for (let i = 0; i < 2; i++) {
@@ -464,7 +462,7 @@ function makeNorthPole() {
     ring.position.y = y; g.add(ring);
   }
   return {
-    group: g, label, beacon, lampMat, shelterLampMat, shelterLight, point, glows,
+    group: g, label, beacon, lampMat, shelterLampMat, shelterLight, pointLight: point, glows,
     mechanism: { wheel, leverPivot, indicator },
   };
 }
@@ -518,7 +516,30 @@ export function createWorldProps({ scene, terrainData, missions }) {
     const y = terrainData.height(point.x, point.z);
     built.group.position.set(point.x, y + 0.04, point.z);
     root.add(built.group);
-    props.push({ mission: m, point, isNorthPole, ...built, key: '' });
+    // point 是用作地图/标签距离的锚点；北杆的 PointLight 必须另名保存，避免展开 built 时覆盖坐标。
+    props.push({ mission: m, anchor: point, isNorthPole, ...built, key: '' });
+  }
+
+  // M01 真旗口：旗杆与判定门共用 mission-data 的端点，保证玩家看到的入口就是程序检查的入口。
+  {
+    const m01 = MISSION_DATA.find((m) => m.id === 'M01');
+    const gate = m01?.route?.steps?.[0]?.targets?.find((t) => t.kind === 'gate');
+    if (gate?.a && gate?.b) {
+      const mats = commonMaterials();
+      const flagMat = new THREE.MeshBasicMaterial({ color: 0xff6a24, side: THREE.DoubleSide });
+      for (const end of [gate.a, gate.b]) {
+        const marker = new THREE.Group();
+        marker.name = 'm01-route-gate-flag';
+        marker.position.set(end.x, terrainData.height(end.x, end.z) + 0.02, end.z);
+        cyl(marker, mats.concrete, 0.38, 0.5, 0.35, 0, 0.17, 0, 0, 0, 0, 10);
+        cyl(marker, mats.metal, 0.055, 0.08, 5.4, 0, 2.7, 0, 0, 0, 0, 8);
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.72), flagMat);
+        flag.position.set(0.78, 4.72, 0); marker.add(flag);
+        const band = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.72), mats.white);
+        band.position.set(0.22, 4.72, 0.006); marker.add(band);
+        root.add(marker);
+      }
+    }
   }
 
   const LAMP = {
@@ -578,7 +599,7 @@ export function createWorldProps({ scene, terrainData, missions }) {
       if (p.isNorthPole) {
         const powered = done;
         p.lampMat.color.setHex(powered ? 0xfff2b8 : 0x4a2c14);
-        p.point.intensity = powered ? 80 : 0;
+        if (p.pointLight) p.pointLight.intensity = powered ? 80 : 0;
         if (p.shelterLampMat) p.shelterLampMat.color.setHex(powered ? 0xfff2b8 : 0x3a2414);
         if (p.shelterLight) p.shelterLight.intensity = powered ? 45 : 0;
         p.beacon.material.color.setHex(powered ? 0xffe2a8 : 0xffcf7a);
@@ -613,7 +634,8 @@ export function createWorldProps({ scene, terrainData, missions }) {
       const done = p.state === MISSION_STATUS.COMPLETED;
       const hidden = p.state === MISSION_STATUS.HIDDEN;
       if (hasView) {
-        const d = Math.hypot(viewPos.x - p.point.x, viewPos.z - p.point.z);
+        const a = p.anchor || p.mission?.interaction?.point || p.mission?.position;
+        const d = a ? Math.hypot(viewPos.x - a.x, viewPos.z - a.z) : Infinity;
         // 未发现/未追踪不立光柱、不挂悬浮字；追踪时远处才保留辅助标记，接近主体后淡出。
         const labelFade = tracked && !done ? clamp01((d - 28) / 42) : 0;
         p.label.sprite.visible = labelFade > 0.02;

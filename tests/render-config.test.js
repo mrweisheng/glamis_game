@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QUALITY, resolveRenderPixelRatio } from '../public/js/game-config.js';
+import { QUALITY, resolveRenderPixelRatio, shouldCreateCockpitPointLight } from '../public/js/game-config.js';
 
 test('画质预算：三档均声明有限像素预算，高/低档采用报告候选值', () => {
   assert.equal(QUALITY.high.pixelBudget, 3.7e6);
@@ -33,4 +33,10 @@ test('渲染像素倍率：非法尺寸/缩放/预算安全回落到有限正数
   assert.ok(Number.isFinite(bad) && bad > 0);
   const tiny = resolveRenderPixelRatio({ width: 16384, height: 16384, basePixelRatio: 2, requestedScale: 2, pixelBudget: 3.7e6 });
   assert.ok(tiny >= 0.1 && tiny * tiny * 16384 * 16384 <= 3.7e6 + 1);
+});
+
+test('皮卡风挡前视不创建零强度座舱点光，真正需要补光的车型仍保留入口', () => {
+  assert.equal(shouldCreateCockpitPointLight({ id: 'pickup', cabin: null }), false);
+  assert.equal(shouldCreateCockpitPointLight({ id: 'pro', cabin: { intensity: 3 } }), false);
+  assert.equal(shouldCreateCockpitPointLight({ id: 'future-car', cabin: null }), true);
 });

@@ -27,7 +27,7 @@ import { t as T, fmt } from './text.js';
 import { createDriveModeController, DRIVE_MODE, isDriveModeSupported } from './drive-mode.js';
 import { createExplorationMap } from './exploration.js';
 import { createMissionSystem, MISSION_STATUS, MISSION_EVENT } from './missions.js';
-import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN } from './mission-data.js';
+import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN, getNewGameStart } from './mission-data.js';
 import { createParkingInteractionController, PARKING_STATE, PARKING_EVENT } from './parking-interaction.js';
 import { SAVE_REASONS, SAVE_KEY_PREFIX, createEmptySnapshot, parseSaveText } from './save-game.js';
 import { createPersistence } from './persistence.js';
@@ -37,7 +37,7 @@ import { createVehicleSlots, VEHICLE_SANDRAIL, VEHICLE_PICKUP } from './vehicle-
 import { HudUI, formatDistance } from './hud-ui.js';
 import { MapView } from './map-view.js';
 import { stepRouteProgress, ROUTE_EVENT } from './route-progress.js';
-import { groundSpeedKmh, isVehicleGrounded, groundedWheelCount, evaluateStableCandidate } from './speed.js';
+import { groundSpeedKmh, isVehicleGrounded, groundedWheelCount, evaluateStableMotion, evaluateStableTerrain, advanceStableHold } from './speed.js';
 import { landmarkInSight, createSightingTracker } from './discovery.js';
 
 const params = new URLSearchParams(location.search);
@@ -54,7 +54,7 @@ perfMark('glamis:start');
 async function main() {
   const env = await createEnvironment({ params, settings, Q, qName, status, fmt, SPAWN });
   const { renderer, gpu, gpuName, scene, camera, post, light, sky, su, nightSky, sun, hemi, sunDir, SUN_I, terrainData,
-    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize: resizeViewport } = env;
+    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize: resizeViewport, setRenderScale: setRenderScaleRequest } = env;
   resizeViewport();
   // 暂停时冻结静态 3D：只有视口、画面设置或车辆/镜头变化才标脏重绘一帧，菜单与滑块仍响应。
   let viewDirty = true;
@@ -90,14 +90,10 @@ async function main() {
   const vehicles = {};
   // 沙地车：出生即可驾驶。涂装只改变外观，本次会话的物理规格固定为出生时那套。
   const sandrailCar = new SandrailPhysics(terrainData, templates.pro?.spec || SANDRAIL_SPEC);
-  // 新档固定出生点并朝向 M01 试跑入口（旗口中心），不再按最高点随机侧移和背向目标。
-  const m01Def = MISSION_DATA.find((m) => m.id === 'M01');
-  const entryTarget = m01Def?.route?.steps?.[0]?.targets?.[0];
-  const entryPoint = entryTarget?.kind === 'gate' && entryTarget.a && entryTarget.b
-    ? { x: (entryTarget.a.x + entryTarget.b.x) * 0.5, z: (entryTarget.a.z + entryTarget.b.z) * 0.5 }
-    : (entryTarget?.center || m01Def?.position || SPAWN);
-  const bestYaw = Math.atan2(entryPoint.x - SPAWN.x, entryPoint.z - SPAWN.z);
-  sandrailCar.reset(SPAWN.x, SPAWN.z, bestYaw);
+  // 新档固定出生点并朝向 M01 试跑入口（旗口中心）；与显式新建共用同一份纯数据。
+  const newGameStart = getNewGameStart();
+  const bestYaw = newGameStart.yaw;
+  sandrailCar.reset(newGameStart.x, newGameStart.z, bestYaw);
   // 皮卡：独立四驱规格；未解锁时停在北杆附近且不可选。
   status(fmt('正在加载你的沙地车…'));
   const pickupTemplate = await ensureCar('pickup', (f) => status(fmt('正在加载你的沙地车… {pct}%', { pct: Math.round(f * 100) })));
@@ -195,6 +191,7 @@ async function main() {
   // 每个动作都可以在暂停菜单（M → 操作与重绑定）里改键（仅键盘与鼠标）
   let binds = null; // menu.bindings, once the menu exists
   let titleScreen = null;
+  let titleStale = false;
   let sessionStarted = false;
   let physicsFaultNotified = false;
   const ACT = {
@@ -232,6 +229,7 @@ async function main() {
     isTitleOpen: () => !!titleScreen?.isOpen(),
     isMenuOpen: () => menu.open,
     isMapOpen: () => mapView.isOpen(),
+    isBlocked: () => renderFault,
     closeMap: () => mapView.close(),
     toggleMenu: () => menu.toggle(),
     handleMapKey: (e) => mapView.handleKey(e),
@@ -393,7 +391,7 @@ async function main() {
       case 'renderer': {
         const u = new URL(location.href); u.searchParams.delete('renderer'); location.href = u.toString(); break;
       }
-      case 'renderScale': renderer.setPixelRatio(Q.pixelRatio * v); renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight); break;
+      case 'renderScale': setRenderScaleRequest(v); break;
       case 'bloom': case 'heatHaze': case 'colorGrade': applyPost(); break;
       case 'scenery': scenery.setEnabled(v !== false); break;
       case 'shadows': applyShadows(v); break;
@@ -450,10 +448,10 @@ async function main() {
   const teleport = (id) => debugTeleport.teleport(id, PLACES, placeXZ);
   let playTimeSec = 0;
   let parkingTargetId = null;
-  let stableT = 0;
+  let stableHoldSec = 0;
   let activeVehicleId = slots.current;
   let routePrev = null, routePrevVehicle = null, routeDiscontinuity = true;
-  function resetRouteContinuity() { routePrev = null; routePrevVehicle = null; routeDiscontinuity = true; }
+  function resetRouteContinuity() { routePrev = null; routePrevVehicle = null; routeDiscontinuity = true; stableHoldSec = 0; }
   // 远眺发现：每秒 4 次检查邻近候选，连续可见 0.6 秒才算发现；只吃模拟时间。
   const sightingTracker = createSightingTracker();
   let sightingAccum = 0;
@@ -520,6 +518,7 @@ async function main() {
   }
 
   function switchVehicle(id) {
+    if (renderFault) return false;
     const check = slots.canSwitch(id);
     if (!check.ok) {
       if (check.reason === 'vehicle.locked') toast(fmt('完成北杆通电解锁皮卡'));
@@ -547,6 +546,7 @@ async function main() {
     for (let i = 0; i < 4; i++) { prevContact[i] = null; const r = pens[i].lift(); if (r) tlog.addOwn(r); }
   }
   function flipUpright() {
+    if (renderFault) return;
     // 只在低风险 / 低速或翻覆时生效，避免用来刷位移。
     const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
     if (upY > 0.6 && groundSpeedKmh(car) > 15) { toast(fmt('先减速到 15 km/h 以下再翻正车辆')); return; }
@@ -559,6 +559,7 @@ async function main() {
     toast(fmt('已翻正车辆'));
   }
   function recover() {
+    if (renderFault) return;
     cancelParking();
     resetRouteContinuity();
     const pose = slots.getStable(slots.current);   // 不会送回北杆：北杆附近不记录稳定位置
@@ -573,6 +574,7 @@ async function main() {
 
   // ---- 四驱 4H / 4L ----
   function toggleDriveMode() {
+    if (renderFault) return;
     const slot = vehicles[slots.current];
     if (!slot.drive || !isDriveModeSupported(slots.current)) { sfx.play('drive.reject'); toast(fmt('四驱 4H / 4L 仅皮卡可用')); return; }
     const res = slot.drive.toggle(groundSpeedKmh(car));
@@ -773,6 +775,7 @@ async function main() {
   }
   const autoSaver = persistence.autoSaver;
   function saveNow() {
+    if (renderFault) return { ok: false, reason: 'save.renderFault' };
     if (!sessionStarted) return { ok: false, reason: 'save.notStarted' };
     perfMark('glamis:save');
     return persistence.saveNow();
@@ -782,16 +785,16 @@ async function main() {
   function reloadFreshSlot(slot) {
     if (persistence.readOnly) { toast('存档已在另一个窗口更新，当前会话为只读；请重新载入游戏后再操作'); return false; }
     const wasStarted = sessionStarted;
-    const canResume = persistence.autosaveEnabled;
+    const canResume = wasStarted && persistence.autosaveEnabled;
     sessionStarted = false;
-    persistence.pauseAutosave();
+    if (wasStarted) persistence.pauseAutosave();
     cancelParking();
     keyInput.clear();
     const fresh = createEmptySnapshot({ now: Date.now() });
     const res = saveManager.save(slot, fresh);
     if (!res.ok) {
       sessionStarted = wasStarted;
-      if (canResume) persistence.resumeAutosave();
+      if (wasStarted && canResume) persistence.resumeAutosave();
       toast('存档操作失败，请检查浏览器存储空间后重试');
       return false;
     }
@@ -803,11 +806,11 @@ async function main() {
     if (persistence.readOnly) { toast('存档已在另一个窗口更新，当前会话为只读；请重新载入游戏后再操作'); return false; }
     const wasActive = slot === persistence.activeSlot;
     const wasStarted = sessionStarted;
-    const canResume = persistence.autosaveEnabled;
-    if (wasActive) { sessionStarted = false; persistence.pauseAutosave(); cancelParking(); keyInput.clear(); }
+    const canResume = wasStarted && persistence.autosaveEnabled;
+    if (wasActive) { sessionStarted = false; if (wasStarted) persistence.pauseAutosave(); cancelParking(); keyInput.clear(); }
     const res = saveManager.deleteSlot(slot);
     if (!res.ok) {
-      if (wasActive) { sessionStarted = wasStarted; if (canResume) persistence.resumeAutosave(); }
+      if (wasActive) { sessionStarted = wasStarted; if (wasStarted && canResume) persistence.resumeAutosave(); }
       toast('存档操作失败，请检查浏览器存储空间后重试');
       return false;
     }
@@ -821,13 +824,22 @@ async function main() {
   });
   // 跨窗口改动检测：另一窗口写入同一槽位/活动槽时，本会话转只读并提示重新载入。
   addEventListener('storage', (e) => {
-    if (e.key === null) { if (sessionStarted) { persistence.markExternalChange('存储被其他窗口清空'); toast('存储已在另一个窗口被清空，当前会话已暂停保存'); } return; }
+    if (e.key === null) {
+      if (sessionStarted) { persistence.markExternalChange('存储被其他窗口清空'); toast('存储已在另一个窗口被清空，当前会话已暂停保存'); }
+      else if (titleScreen?.isOpen()) { titleStale = true; titleScreen.refreshSummary(); }
+      return;
+    }
     if (!e.key) return;
     const active = persistence.activeSlot;
     const touchesActive = e.key === 'glamis-active-slot'
       || e.key === `${SAVE_KEY_PREFIX}${active}`
       || e.key.startsWith(`${SAVE_KEY_PREFIX}${active}:`);
-    if (!touchesActive || !sessionStarted) return;
+    if (!touchesActive) return;
+    if (!sessionStarted) {
+      // 标题停留期间不启动自动保存；但继续游戏前必须重读磁盘，不能用启动时的旧内存覆盖另一窗口的更新。
+      if (titleScreen?.isOpen()) { titleStale = true; titleScreen.refreshSummary(); }
+      return;
+    }
     persistence.markExternalChange('另一个窗口修改了当前存档');
     toast('存档已在另一个窗口更新，当前会话已暂停保存；请重新载入后继续');
   });
@@ -859,6 +871,7 @@ async function main() {
     }),
   });
   function toggleMap(force) {
+    if (renderFault) return false;
     const open = mapView.toggle(force);
     if (open) { menu.toggle(false); keyInput.clear(); perfMark('glamis:map-open'); }
     return open;
@@ -921,6 +934,7 @@ async function main() {
       const applied = persistence.applySnapshot(res.save);
       ensureCurrentVehicleAvailable();
       resetRouteContinuity();
+      titleStale = false;
       sessionStarted = true;
       persistence.resumeAutosave();
       menu.toggle(false);
@@ -958,12 +972,34 @@ async function main() {
       return returnPayload;
     },
     importSlotText: (slot, text) => {
+      if (renderFault) return false;
       if (persistence.readOnly) { toast('存档已在另一个窗口更新，当前会话为只读；请重新载入游戏后再操作'); return false; }
       const parsed = parseSaveText(text, { now: Date.now() });
       if (!parsed.ok) { toast(T(parsed.reason === SAVE_REASONS.INCOMPATIBLE ? 'save.incompatible' : 'save.corrupt')); return false; }
+      const replacesActive = slot === persistence.activeSlot;
+      let wasStarted = false, canResume = false;
+      if (replacesActive) {
+        // 活动槽导入会替换当前世界：写入前先冻住旧会话，防止 pagehide/定时器把旧内存写回导入档。
+        // 写入失败则恢复原会话；成功则保持冻结直至重载完成。
+        wasStarted = sessionStarted;
+        canResume = wasStarted && persistence.autosaveEnabled;
+        sessionStarted = false;
+        if (wasStarted) persistence.pauseAutosave();
+        cancelParking();
+        keyInput.clear();
+        nodePulse.cancel();
+        sfx.stopAll();
+      }
       const saved = saveManager.save(slot, parsed.snapshot);
-      if (!saved.ok) { toast('导入写入失败，请检查浏览器存储空间后重试'); return false; }
-      if (slot === persistence.activeSlot) { location.reload(); return true; }
+      if (!saved.ok) {
+        if (replacesActive) {
+          sessionStarted = wasStarted;
+          if (wasStarted && canResume) persistence.resumeAutosave();
+        }
+        toast('导入写入失败，请检查浏览器存储空间后重试');
+        return false;
+      }
+      if (replacesActive) { location.reload(); return true; }
       toast(fmt('已导入到存档 {n}', { n: slot }));
       return true;
     },
@@ -1015,18 +1051,27 @@ async function main() {
     root: $('title'),
     getState: titleState,
     onSound: (kind) => sfx.play('ui.' + kind),
-    onContinue: () => { audio.start(); keyInput.clear(); },
+    onContinue: () => {
+      audio.start(); keyInput.clear();
+      if (titleStale) { titleStale = false; location.reload(); }
+    },
     onSaves: () => { audio.start(); keyInput.clear(); menu.openPage('saves'); },
   });
   titleScreen.show();
   addEventListener('pagehide', () => saveNow());
   let lastT = performance.now();
+  // 暂停状态边沿必须立即同步到引擎/过程声；不能等下一帧且不能落在地图早退分支之后。
+  function syncWorldAudio(paused) {
+    const next = !!paused;
+    audio.setPaused(next); for (const v of otherVoices) v.setPaused(next); sfx.setPaused(next);
+  }
   document.addEventListener('visibilitychange', () => {
     lastT = performance.now();
-    if (document.hidden) saveNow();
+    if (document.hidden) { syncWorldAudio(true); saveNow(); }
   });
-  // 标题、菜单、地图、窗口失焦与后台标签都是独立的暂停原因，解除其一不得吞掉其余。
-  const worldPaused = () => titleScreen.isOpen() || menu.open || mapView.isOpen() || !document.hasFocus() || document.hidden;
+  addEventListener('blur', () => syncWorldAudio(true));
+  // 渲染故障、标题、菜单、地图、窗口失焦与后台标签都是独立暂停原因，解除其一不得吞掉其余。
+  const worldPaused = () => renderFault || titleScreen.isOpen() || menu.open || mapView.isOpen() || !document.hasFocus() || document.hidden;
 
   // ---- 每帧系统更新 ----
   function updateSystems(dt) {
@@ -1111,43 +1156,108 @@ async function main() {
     parking.update({ x: car.pos.x, z: car.pos.z, speedKmh, grounded, dt, trigger: input.interactTrigger });
     const parkingState = parking.getState();
     if (parkingState.target) worldProps.setProgress(parkingState.target.id, parkingState.progress);
-    // 最近稳定位置：连续 1 秒满足至少三轮着地、正立、低速、低侧滑、低角速度、非深陷、
-    // 坡度平缓且前方有可驶出空间；北杆禁区由 vehicle-slots 拒绝。保留上一有效点。
-    stableT += dt;
-    if (stableT >= 1) {
-      stableT = 0;
-      let maxSideslip = 0, maxSink = 0;
-      for (const w of car.wheels) {
-        if (w.onGround) maxSideslip = Math.max(maxSideslip, Math.abs(w.vLat || 0));
-        maxSink = Math.max(maxSink, Math.abs(w.sink || 0), Math.abs(w.digSink || 0));
-      }
-      const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
+    // 最近稳定位置：逐帧先查便宜条件，满足后才采样地形；必须连续满 1 秒，任一帧失败立即清零。
+    let maxSideslip = 0, maxSink = 0;
+    for (const w of car.wheels) {
+      if (w.onGround) maxSideslip = Math.max(maxSideslip, Math.abs(w.vLat || 0));
+      maxSink = Math.max(maxSink, Math.abs(w.sink || 0), Math.abs(w.digSink || 0));
+    }
+    const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
+    const motionStable = evaluateStableMotion({
+      groundedCount: groundedWheelCount(car),
+      upY, speedKmh,
+      angularSpeed: car.angVelB.length(),
+      maxSideslip,
+      hullContact: car.hullContact || 0,
+      maxSink,
+    });
+    let stableOk = false;
+    if (motionStable) {
       const fwd = _f.set(0, 0, 1).applyQuaternion(car.quat);
       const here = terrainData.sample(car.pos.x, car.pos.z);
       const slopeNormalY = 1 / Math.hypot(here.dx, 1, here.dz);
       const aheadRise = terrainData.height(car.pos.x + fwd.x * 4, car.pos.z + fwd.z * 4) - here.h;
-      const stableOk = evaluateStableCandidate({
-        groundedCount: groundedWheelCount(car),
-        upY,
-        speedKmh,
-        angularSpeed: car.angVelB.length(),
-        maxSideslip,
-        hullContact: car.hullContact || 0,
-        maxSink,
-        slopeNormalY,
-        aheadRise,
-      });
-      if (stableOk) {
-        slots.recordStable(slots.current, { x: car.pos.x, y: car.pos.y, z: car.pos.z, yaw: yawOf(car) });
-      }
+      stableOk = evaluateStableTerrain({ slopeNormalY, aheadRise });
+    }
+    const hold = advanceStableHold(stableHoldSec, dt, stableOk, 1);
+    stableHoldSec = hold.heldSec;
+    if (hold.confirmed) {
+      slots.recordStable(slots.current, { x: car.pos.x, y: car.pos.y, z: car.pos.z, yaw: yawOf(car) });
     }
   }
 
 
 
+  // 启动加载阶段把皮卡的真实材质与阴影程序做一次离屏预热：
+  // 暂时把皮卡与场景灯光移入一个最小预热场景，共享同一批灯光、雾与环境贴图，渲染到临时小目标；
+  // 主画面不会提前露出皮卡，也不遍历/编译其他地形植被。GPU 渲染器暂不预热，安全跳过。
+  function prewarmPickupShaders() {
+    if (gpu) return { ran: false, skipped: 'webgpu' };
+    const root = pickupAvailable ? vehicles[VEHICLE_PICKUP]?.model?.root : null;
+    if (!root) return { ran: false, skipped: 'asset-unavailable' };
+    const prevVisible = root.visible;
+    const prevSun = sun.position.clone();
+    const prevTarget = sun.target.position.clone();
+    const prevRenderTarget = renderer.getRenderTarget();
+    const warmScene = new THREE.Scene();
+    warmScene.fog = scene.fog;
+    warmScene.environment = scene.environment;
+    warmScene.environmentIntensity = scene.environmentIntensity;
+    const moved = [], seen = new Set();
+    const insideRoot = (o) => { for (let x = o?.parent; x; x = x.parent) if (x === root) return true; return false; };
+    const moveToWarm = (o) => {
+      if (!o || seen.has(o) || insideRoot(o) || !o.parent) return;
+      const parent = o.parent;
+      seen.add(o); moved.push([o, parent]);
+      parent.remove(o); warmScene.add(o);
+    };
+    let rt = null;
+    try {
+      root.visible = true;
+      root.updateMatrixWorld(true);
+      const p = root.position.clone();
+      sun.position.copy(p).addScaledVector(sunDir, 500);
+      sun.target.position.copy(p);
+      sun.target.updateMatrixWorld(true);
+      const lights = [];
+      scene.traverse((o) => { if (o.isLight) lights.push(o); });
+      for (const light of lights) {
+        moveToWarm(light);
+        if (light.target) moveToWarm(light.target);
+      }
+      moveToWarm(root);
+      warmScene.updateMatrixWorld(true);
+      const cam = new THREE.PerspectiveCamera(60, 1, 0.15, 900);
+      cam.position.set(p.x + 7, p.y + 5, p.z + 7);
+      cam.lookAt(p.x, p.y + 0.8, p.z);
+      cam.updateMatrixWorld(true);
+      rt = new THREE.WebGLRenderTarget(96, 96, { depthBuffer: true });
+      renderer.setRenderTarget(rt);
+      renderer.render(warmScene, cam);
+      return { ran: true, programs: renderer.info.programs?.length ?? null };
+    } catch (e) {
+      console.warn('车辆着色器离屏预热失败，已跳过', e);
+      return { ran: false, skipped: 'error' };
+    } finally {
+      for (let i = moved.length - 1; i >= 0; i--) {
+        const [o, parent] = moved[i];
+        warmScene.remove(o);
+        parent.add(o);
+      }
+      renderer.setRenderTarget(prevRenderTarget);
+      rt?.dispose();
+      sun.position.copy(prevSun);
+      sun.target.position.copy(prevTarget);
+      sun.target.updateMatrixWorld(true);
+      root.visible = prevVisible;
+      root.updateMatrixWorld(true);
+    }
+  }
   // ---------- loop ----------
-  status(fmt('准备就绪'));
-  perfMark('glamis:controllable');
+  perfMark('glamis:prewarm-start');
+  const pickupPrewarm = prewarmPickupShaders();
+  if (pickupPrewarm.ran) perfMark('glamis:prewarm-end');
+  status(fmt('准备就绪'));  perfMark('glamis:controllable');
   $('loading').classList.add('done');
   setTimeout(() => $('loading').remove(), 1200);
   const tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3();
@@ -1164,6 +1274,8 @@ async function main() {
     lastT = nowT;
     // 菜单或全屏地图打开时暂停世界（物理、任务、探索、世界变化都停）。
     const paused = worldPaused();
+    // 暂停时先同步静音，再决定是否省掉脏帧渲染；地图无脏帧也不能让过程声继续响。
+    syncWorldAudio(paused);
     // 暂停且画面无脏标记：跳过整帧渲染、后处理、镜子、天气与世界更新，只保持调度。
     if (paused && !viewDirty) {
       lastT = nowT;
@@ -1173,8 +1285,6 @@ async function main() {
     if (paused) viewDirty = false;
     // 自动保存只在玩家真正离开标题并进入可操作世界后才启动；标题停留不会创建空档。
     if (!paused && !sessionStarted) { sessionStarted = true; persistence.startAutosave(); }
-    // 暂停时静音引擎与环境循环声，只保留界面提示音。
-    audio.setPaused(paused); for (const v of otherVoices) v.setPaused(paused); sfx.setPaused(paused);
     if (!paused) {
     keyInput.read(dt);
     car.update(dt);
@@ -1195,7 +1305,9 @@ async function main() {
       if (upY < 0.35 && car.speed < 3) flipT += dt; else flipT = 0;
       if (flipT > 2.5) {
         const f = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quat);
+        cancelParking();                    // 自动翻正与手动翻正共用取消、断点与稳定锚清零语义
         car.reset(car.pos.x, car.pos.z, Math.atan2(f.x, f.z));
+        resetRouteContinuity();
         liftPens();
         exploration.markDiscontinuity();   // 自动翻正不连线
         sfx.play('recover');
@@ -1360,11 +1472,14 @@ async function main() {
     if (renderFault) return;
     renderFault = true;
     renderFaultReason = String(reason);
+    // 先锁存故障并冻住会话与自动保存，再关闭交互；故障后任何键盘动作、定时回调与离页写入都必须拒绝。
+    sessionStarted = false;
+    persistence.pauseAutosave();
     keyInput.clear();
     cancelParking();
     menu.toggle(false);
     mapView.close();
-    audio.setPaused(true); for (const v of otherVoices) v.setPaused(true); sfx.setPaused(true);
+    syncWorldAudio(true);
     const text = $('render-fault-text');
     if (text) text.textContent = fmt('已暂停车辆、任务与保存，保留最后有效状态。原因：{reason}', { reason: renderFaultReason });
     const overlay = $('render-fault');
@@ -1396,7 +1511,7 @@ async function main() {
     setCam: (m) => cameraCtrl.setMode(m), setOrbit: (y, p, d) => cameraCtrl.setOrbit(y, p, d),
     // 新增系统：双车状态槽、任务、探索、停车交互、存档、地图、HUD 与音频
     slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldProps, landmarks, titleScreen, worldSurface: (id) => vehicles[id].surface,
-    sfx, nodePulse,
+    sfx, nodePulse, pickupPrewarm,
     switchVehicle, toggleDriveMode, toggleMap, recover, flipUpright, saveNow, completeMission,
     get activeSlot() { return persistence.activeSlot; }, get playTimeSec() { return playTimeSec; },
     get paused() { return worldPaused(); },

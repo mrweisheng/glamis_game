@@ -6,6 +6,8 @@ import {
   createAutoSaver, getSaveKey, getSaveCopyKey, getSavePointerKey,
 } from '../public/js/save-game.js';
 import { PICKUP_RECOVERY_ANCHOR } from '../public/js/vehicle-slots.js';
+import { getNewGameStart } from '../public/js/mission-data.js';
+import { createMissionSystem, MISSION_STATUS } from '../public/js/missions.js';
 
 const EMPTY_BITMAP = Buffer.alloc(512 * 512).toString('base64');
 
@@ -135,16 +137,25 @@ test('快照规范化会回退非法车辆与异常组合并丢弃未知字段',
   assert.equal(normalized.vehicles.pickup.position, null);
 });
 
-test('新档默认沙地车出生于指定出生点，皮卡保留固定落点并默认 4H', () => {
+test('新档与显式新建共用出生朝向、初始追踪与稳定锚', () => {
+  const start = getNewGameStart();
   const empty = createEmptySnapshot({ now: 1000 });
   assert.equal(empty.savedAt, 1000);
   assert.equal(empty.currentVehicle, 'sandrail');
   assert.deepEqual(empty.unlockedVehicles, ['sandrail']);
   assert.deepEqual(empty.vehicles.sandrail.position, { x: 940, y: 0, z: -800 });
+  assert.ok(Math.abs(empty.vehicles.sandrail.yaw - start.yaw) < 1e-12, '新档朝向必须指向 M01 真门');
+  assert.ok(Math.abs(start.yaw - 2.356194490192345) < 1e-6, '出生朝向不应退回 yaw=0');
+  assert.equal(empty.lastStablePositions.sandrail.yaw, start.yaw);
+  assert.equal(empty.missions.trackedId, 'M01');
+  assert.deepEqual(empty.missions.status, { M01: 'tracked', M02: 'available', M03: 'available' });
   assert.equal(empty.vehicles.pickup.driveMode, '4H');
   assert.deepEqual(empty.vehicles.pickup.position, { x: 671, y: 0, z: -1273 });
   assert.deepEqual(empty.lastStablePositions.pickup, { x: 760, y: 0, z: -1250, yaw: 0 });
-  assert.equal(empty.missions.status, undefined);
+  const restored = createMissionSystem(empty.missions);
+  assert.equal(restored.trackedId, 'M01');
+  assert.equal(restored.getStatus('M01'), MISSION_STATUS.TRACKED);
+  assert.equal(restored.getStatus('M02'), MISSION_STATUS.AVAILABLE);
 });
 
 test('槽位摘要包含解锁、主线进度、可选发现、节点与游玩时间', () => {
@@ -263,6 +274,7 @@ test('自动保存控制器按间隔保存、页面隐藏立即保存并可停�
   const manager = createSaveManager(storage, { now: () => 10000 });
   let tick = null;
   let cleared = false;
+  const successes = [];
   const saver = createAutoSaver({
     manager,
     getSnapshot: () => fullSnapshot(),
@@ -273,12 +285,15 @@ test('自动保存控制器按间隔保存、页面隐藏立即保存并可停�
       return 77;
     },
     clearIntervalFn: (id) => { assert.equal(id, 77); cleared = true; },
+    onSuccess: (result) => successes.push(result),
   });
   assert.equal(saver.isRunning(), false);
   assert.equal(saver.start(1).ok, true);
   assert.equal(saver.isRunning(), true);
   assert.equal(typeof tick, 'function');
   tick();
+  assert.equal(successes.length, 1, '定时保存成功也必须走统一成功回报');
+  assert.equal(successes[0].ok, true);
   assert.equal(SAVE_AUTO_INTERVAL_MS >= 30000 && SAVE_AUTO_INTERVAL_MS <= 60000, true);
   assert.equal(manager.load(1).ok, true);
 

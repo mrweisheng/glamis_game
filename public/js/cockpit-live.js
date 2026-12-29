@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { CABIN } from './gltf-sandrail.js';
 import { fmt } from './text.js';
+import { shouldCreateCockpitPointLight } from './game-config.js';
 
 export const LAYER_ARMS = 1;     // driver's arms: main camera only (not in the mirrors)
 export const LAYER_MIRROR = 2;   // mirror glass: main camera only (never into its own render target)
@@ -39,8 +40,9 @@ export class CockpitLive {
     this.screens = {};
     try { this._findMirrors(); } catch (e) { console.warn('cockpit mirrors:', e); this.mirrors = []; }
     this._findScreens();
-    // 皮卡等没有 LOOKS 座舱补光配置的车型：在座舱视角内加一盏柔和点光，避免内饰全黑。
-    if (!this.model.cabin) {
+    // 仅给确实需要局部补光的车型创建点光。皮卡目前只是风挡前视，
+    // 不创建零强度点光，以免解锁时改变场景可见灯数并触发成批着色器准备。
+    if (shouldCreateCockpitPointLight(this.model)) {
       this.cockpitLight = new THREE.PointLight(0xfff0dc, 0, 3.4, 2);
       this.cockpitLight.position.set(0, 1.35, 0.12);
       this.model.body.add(this.cockpitLight);

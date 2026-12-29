@@ -139,7 +139,7 @@ test('路线状态兼容：无效版本回安全起点，已完成任务保留�
   assert.deepEqual(current, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
 });
 
-test('生产候选路线：M01 先过旗口再进收车区，M02 先碗底再泵站且直达泵站不结算', () => {
+test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经正向出口到泵站', () => {
   for (const m of MISSION_DATA.filter((x) => x.route)) {
     assert.deepEqual(validateRouteDefinition(m.route), [], `${m.id} 的 route 定义不完整`);
   }
@@ -158,15 +158,29 @@ test('生产候选路线：M01 先过旗口再进收车区，M02 先碗底再泵
 
   const m02 = MISSION_BY_ID.M02;
   const bowl = m02.route.steps[0].targets[0];
+  const exitGate = m02.route.steps[1].targets[0];
+  const terrace = m02.route.steps[2].targets[0];
   const pump = m02.interaction.point;
-  const dx = pump.x - bowl.center.x, dz = pump.z - bowl.center.z;
-  const dl = Math.hypot(dx, dz);
-  const outside = { x: pump.x + dx / dl * 40, z: pump.z + dz / dl * 40 };
-  const direct = input(m02.route, normalizeRouteState(m02.route), outside, pump);
-  assert.equal(direct.changed, false, '从外侧直达泵站不能跳过碗底');
-  const toBowl = input(m02.route, normalizeRouteState(m02.route), pump, { x: bowl.center.x, z: bowl.center.z });
-  assert.equal(toBowl.state.stepIndex, 1, '进入碗底只完成第一阶段');
-  assert.equal(toBowl.state.completed, false);
-  const toPump = input(m02.route, toBowl.state, { x: bowl.center.x, z: bowl.center.z }, pump);
-  assert.equal(toPump.state.completed, true, '离开碗底抵达泵站台地后才完成路线');
+  assert.equal(m02.route.version, 2, '改变分支/阶段定义后路线版本必须升级');
+  assert.ok(Math.hypot(bowl.center.x - terrace.center.x, bowl.center.z - terrace.center.z) > bowl.radius + terrace.radius + 50,
+    '低区、出口与台地不得再相互覆盖');
+
+  const terraceNudge = input(m02.route, normalizeRouteState(m02.route), { x: -104, z: -2025 }, { x: -103.9, z: -2020.5 });
+  assert.equal(terraceNudge.changed, false, '台地短挪不能代替先下低区');
+  const terracePulse = input(m02.route, normalizeRouteState(m02.route), { x: -104, z: -2020 }, { x: -104, z: -2020 });
+  assert.equal(terracePulse.changed, false, '在台地原地停着也不能推进路线');
+
+  const toLow = input(m02.route, normalizeRouteState(m02.route), { x: bowl.center.x, z: bowl.center.z + bowl.radius + 8 }, bowl.center);
+  assert.equal(toLow.state.stepIndex, 1, '进入低区只完成第一阶段');
+  assert.equal(toLow.state.completed, false);
+
+  const gateMid = { x: (exitGate.a.x + exitGate.b.x) / 2, z: (exitGate.a.z + exitGate.b.z) / 2 };
+  const gateOut = { x: gateMid.x + exitGate.normal.x * 6, z: gateMid.z + exitGate.normal.z * 6 };
+  const throughGate = input(m02.route, toLow.state, bowl.center, gateOut);
+  assert.equal(throughGate.state.stepIndex, 2, '正向穿出宽出口门后进入台地阶段');
+  assert.equal(throughGate.state.completed, false, '出口门不能与台地停车点同帧缩成一步');
+  const toPump = input(m02.route, throughGate.state, gateOut, pump);
+  assert.equal(toPump.state.completed, true, '经正向出口抵达台地后才完成路线');
+  const reverseGate = input(m02.route, toLow.state, gateOut, bowl.center);
+  assert.equal(reverseGate.changed, false, '从台地逆向穿门不能当作出口');
 });

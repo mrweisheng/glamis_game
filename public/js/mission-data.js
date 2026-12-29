@@ -17,6 +17,9 @@ export const MAIN_BATCH_REQUIREMENTS = Object.freeze({
   3: { fromBatch: 2, required: 1 },
 });
 
+// 新档沙地车出生点：空槽直开与显式新建必须共用这一份数据。
+export const INITIAL_SPAWN = Object.freeze({ x: 940, z: -800 });
+
 // 北杆激活后皮卡固定落点：距北杆约 31 m，避开 8 m 停车交互区。
 export const PICKUP_SPAWN = Object.freeze({ x: 671, z: -1273 });
 
@@ -65,14 +68,24 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: -108, z: -2026 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
     route: {
-      version: 1, calibration: 'candidate', maxStepM: 180,
+      version: 2, calibration: 'candidate', maxStepM: 180,
       steps: [
         {
-          id: 'm02-bowl-bottom', objectiveText: '先驶入 Filler’s Hole 碗底',
-          targets: [{ id: 'bowl-bottom', kind: 'circle', center: { x: -78, z: -1972 }, radius: 55 }],
+          id: 'm02-bowl-bottom', objectiveText: '先驶入 Filler’s Hole 低处，从两根白桩之间经过',
+          // 低区与台地相距约 94 m，半径 18 m，不再与泵站停车圈相交。
+          targets: [{ id: 'bowl-bottom', kind: 'circle', center: { x: -82, z: -1936 }, radius: 18 }],
         },
         {
-          id: 'm02-pump-terrace', objectiveText: '驶出碗底，到泵站台地停稳',
+          id: 'm02-pump-terrace', objectiveText: '沿白环标出的出口驶上泵站台地',
+          // 一道横跨西肩与东侧缓线的宽出口门；法线由低处指向台地，逆向或台地内短挪不算。
+          targets: [{
+            id: 'pump-exit', kind: 'gate',
+            a: { x: -110, z: -1980 }, b: { x: -62, z: -1988 },
+            normal: { x: -0.277, z: -0.961 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'm02-pump-stop', objectiveText: '到泵站台地停稳',
           targets: [{ id: 'pump-terrace', kind: 'circle', center: { x: -108, z: -2026 }, radius: 20 }],
         },
       ],
@@ -249,4 +262,18 @@ export function getMainMissions() { return MISSION_DATA.filter((m) => m.type ===
 export function getOptionalMissions() { return MISSION_DATA.filter((m) => m.type === 'optional'); }
 export function missionsInBatch(batch) { return MISSION_DATA.filter((m) => m.type === 'main' && m.batch === batch); }
 
-
+// 空槽直开与“显式新建”共用的初始朝向与追踪目标：
+// 朝向 M01 第一道真实门的中点，避免新建并刷新后回到 yaw=0 且没有追踪任务。
+export function getNewGameStart() {
+  const mission = MISSION_DATA.find((m) => m.id === 'M01') || MISSION_DATA[0];
+  const target = mission?.route?.steps?.[0]?.targets?.[0];
+  const point = target?.kind === 'gate' && target.a && target.b
+    ? { x: (target.a.x + target.b.x) * 0.5, z: (target.a.z + target.b.z) * 0.5 }
+    : (target?.center || mission?.interaction?.point || mission?.position || INITIAL_SPAWN);
+  return {
+    x: INITIAL_SPAWN.x,
+    z: INITIAL_SPAWN.z,
+    yaw: Math.atan2(point.x - INITIAL_SPAWN.x, point.z - INITIAL_SPAWN.z),
+    trackedId: mission?.id || null,
+  };
+}

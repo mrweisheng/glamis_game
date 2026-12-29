@@ -2,7 +2,7 @@
 // 本游戏只支持键盘与鼠标；鼠标视角由相机模块处理。
 import { RESERVED_KEYS, actionForKey } from './controls.js';
 
-export function createKeyboardInput({ settings, getAudio, getBinds, isTitleOpen, isMenuOpen, isMapOpen, closeMap, toggleMenu, handleMapKey, actions, getHud, getCar }) {
+export function createKeyboardInput({ settings, getAudio, getBinds, isTitleOpen, isMenuOpen, isMapOpen, isBlocked, closeMap, toggleMenu, handleMapKey, actions, getHud, getCar }) {
   const keys = new Set();
   const input = { steer: 0, throttle: 0, brake: 0, interact: false, interactTrigger: false };
   // 现场记录卡 / 横幅的关闭：按下沿优先用于关闭，关闭后必须松开再按才会触发停车交互。
@@ -18,6 +18,8 @@ export function createKeyboardInput({ settings, getAudio, getBinds, isTitleOpen,
   }
 
   addEventListener('keydown', (e) => {
+    // 渲染故障等锁存状态优先于全部输入层；DOM 恢复按钮不受这里影响。
+    if (isBlocked?.()) return;
     // 标题页只允许标题自己的键盘流程（Tab 移焦、Enter/Space 激活），不能把按键透给驾驶或地图。
     if (isTitleOpen?.()) return;
     const binds = getBinds();
@@ -50,6 +52,7 @@ export function createKeyboardInput({ settings, getAudio, getBinds, isTitleOpen,
   addEventListener('blur', clear);
 
   function read(dt) {
+    if (isBlocked?.()) { clear(); return; }
     if (isTitleOpen?.() || isMenuOpen() || isMapOpen()) {
       clear();
       return;

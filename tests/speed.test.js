@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   groundSpeedKmh, forwardSpeedKmh, isVehicleGrounded, groundedWheelCount,
-  evaluateStableCandidate, LOW_SPEED_LIMITS,
+  evaluateStableCandidate, evaluateStableMotion, evaluateStableTerrain, advanceStableHold, LOW_SPEED_LIMITS,
 } from '../public/js/speed.js';
 import {
   createParkingInteractionController, PARKING_STATE, PARKING_REASON,
@@ -82,4 +82,19 @@ test('稳定位置候选：至少三轮着地、正立、低速、低侧滑、�
   assert.equal(evaluateStableCandidate({ ...base, slopeNormalY: 0.6 }), false);
   assert.equal(evaluateStableCandidate({ ...base, aheadRise: 4 }), false);
   assert.equal(evaluateStableCandidate({ ...base, aheadRise: NaN }), false);
+});
+
+test('稳定锚累计必须连续满 1 秒，离地或切换造成的中断立即清零', () => {
+  let hold = advanceStableHold(0, 0.4, true, 1);
+  assert.deepEqual(hold, { heldSec: 0.4, confirmed: false });
+  hold = advanceStableHold(hold.heldSec, 0.4, true, 1);
+  assert.equal(hold.heldSec, 0.8);
+  hold = advanceStableHold(hold.heldSec, 0.05, false, 1);
+  assert.deepEqual(hold, { heldSec: 0, confirmed: false });
+  assert.equal(advanceStableHold(0.6, 0.4, true, 1).confirmed, true);
+  assert.equal(advanceStableHold(0.95, 0.05, true, 1).confirmed, true);
+  hold = advanceStableHold(0, 0.2, true, 1);
+  assert.equal(hold.heldSec, 0.2);
+  assert.equal(evaluateStableMotion({ groundedCount: 3, upY: 1, speedKmh: 1, angularSpeed: 0.1, maxSideslip: 0.1, hullContact: 0, maxSink: 0.1 }), true);
+  assert.equal(evaluateStableTerrain({ slopeNormalY: 0.9, aheadRise: 0.2 }), true);
 });

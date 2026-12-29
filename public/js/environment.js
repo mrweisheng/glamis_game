@@ -45,7 +45,8 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
     }
   }
   if (!renderer) renderer = new THREE.WebGLRenderer({ antialias: Q.msaa, powerPreference: 'high-performance', reversedDepthBuffer: params.get('rd') !== '0', preserveDrawingBuffer: params.has('shot') });
-  const requestedRenderScale = params.has('ss') ? Number(params.get('ss')) : settings.renderScale;
+  // 启动参数 ss 只在启动时提供初值；运行时滑杆必须更新同一个倍率源，不能继续引用旧闭包值。
+  let requestedRenderScale = params.has('ss') ? Number(params.get('ss')) : settings.renderScale;
   const pixelRatioFor = (w = window.innerWidth, h = window.innerHeight) => resolveRenderPixelRatio({
     width: w, height: h, basePixelRatio: Q.pixelRatio, requestedScale: requestedRenderScale, pixelBudget: Q.pixelBudget, maxPixelRatio: 2,
   });
@@ -273,10 +274,15 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
     renderer.setSize(width, height);
     post.setSize(width, height);
   }
+  // 滑杆、启动与尺寸变化都经这里更新同一份倍率，再由预算函数统一封顶。
+  function setRenderScale(value) {
+    requestedRenderScale = Number(value);
+    resize();
+  }
   resize();
 
   return {
     renderer, gpu, gpuName, scene, camera, post, light, sky, su, nightSky, sun, hemi, sunDir, SUN_I, terrainData,
-    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize,
+    terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize, setRenderScale,
   };
 }
