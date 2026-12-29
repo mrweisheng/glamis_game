@@ -295,6 +295,9 @@ def build(preview=True):
                                rot=(0, (0.5 if gx > 0 else -0.5), 0), material='Iron', bevel=0.006, seg=1))
 
     C.join(parts, 'Cabin_Static')
+    C.asset_meta(theme='camp', role='landmark', archetype='maintenance-station',
+                 movable=[], budgetTris=60000)
+    C.anchor('Label', (0, 0, 4.7))
     path = C.export_glb(NAME)
     if preview:
         views = [

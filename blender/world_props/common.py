@@ -64,6 +64,8 @@ PAL = {
 # 材质定义缓存：name -> dict(color 线性, metallic, roughness, texture, emissive, strength, double)
 MATERIALS = {}
 _MAT_BLENDERS = {}
+# 当前资产的附加元数据（写入 assets/world/manifest.json）：theme/role/archetype/budgetTris 等
+ASSET_META = {}
 
 # 统一材质表：颜色取自色板，金属度/粗糙度按材质类型标定，做旧贴图提供细小明暗变化
 STD = {
@@ -135,6 +137,7 @@ def reset():
         except TypeError:
             continue
     MATERIALS.clear()
+    ASSET_META.clear()
     _MAT_BLENDERS.clear()
     _TEXT_CACHE.clear()
     ASSET_OBJECTS.clear()
@@ -317,6 +320,22 @@ def empty(name, loc=(0, 0, 0), rot_z=0.0):
     e.rotation_euler = (0, 0, rot_z)
     _link(e)
     return e
+
+
+def anchor(name, loc=(0, 0, 0)):
+    """世界资产锚点：导出为 glTF 空节点 Anchor_<name>，供游戏读取发光/标签/接线/缩放基准等本地坐标。
+    这里用 Blender 坐标 (x 右, y 前(-Y 为正面), z 上) 传入，导出后自动成为 Three 本地坐标。"""
+    e = bpy.data.objects.new('Anchor_' + name, None)
+    e.empty_display_type = 'PLAIN_AXES'
+    e.empty_display_size = 0.2
+    e.location = loc
+    _link(e)
+    return e
+
+
+def asset_meta(**kw):
+    """登记当前资产的元数据（写入 manifest.json）：theme、role、archetype、budgetTris、movable 等。"""
+    ASSET_META.update(kw)
 
 
 def _mesh_obj(name, bm, material, origin=(0, 0, 0), rot=(0, 0, 0), uv_tile=1.6, shade_angle=46.0):
@@ -1012,27 +1031,93 @@ def _patch_glb(path):
         f.write(out)
 
 
-def export_glb(name):
-    """导出当前场景中所有网格与空节点到 assets/world/<name>.glb，并回填材质因子。"""
+def _round3(v):
+    # 统一把 -0.0 归零，避免 manifest 出现 "-0" 影响 JSON 对比
+    return [0.0 if abs(c) < 0.0005 else round(float(c), 3) for c in v]
+
+
+def _update_manifest(name, entry):
+    """把当前资产条目合并进 assets/world/manifest.json（供文档、契约检查与运行时查表）。"""
+    path = os.path.join(OUT_DIR, 'manifest.json')
+    data = {
+        'version': 1,
+        'generatedBy': 'blender/world_props/build.py',
+        'coordinateSystem': 'glTF/Three: +X right, +Y up, +Z front (Blender -Y is front)',
+        'assets': {},
+    }
+    if os.path.exists(path):
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                old = json.load(f)
+            if isinstance(old.get('assets'), dict):
+                data['assets'] = old['assets']
+        except Exception:
+            pass
+    data['assets'][name] = entry
+    data['assets'] = {k: data['assets'][k] for k in sorted(data['assets'])}
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+
+
+def export_glb(name, **meta):
+    """导出当前场景中所有网格与空节点到 assets/world/<name>.glb，回填材质因子并更新 manifest.json。"""
     os.makedirs(OUT_DIR, exist_ok=True)
     path = os.path.join(OUT_DIR, name + '.glb')
     bpy.ops.object.select_all(action='DESELECT')
-    for o in bpy.context.scene.objects:
-        if o.type in ('MESH', 'EMPTY'):
-            o.select_set(True)
+    exported = [o for o in bpy.context.scene.objects if o.type in ('MESH', 'EMPTY')]
+    for o in exported:
+        o.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_apply=True,
         export_yup=True, export_texcoords=True, export_normals=True, export_materials='EXPORT',
         export_cameras=False, export_lights=False, export_extras=False, export_animations=False,
     )
     _patch_glb(path)
+    bpy.context.view_layer.update()
     tris = 0
-    for o in bpy.context.scene.objects:
-        if o.type == 'MESH':
-            o.data.calc_loop_triangles()
-            tris += len(o.data.loop_triangles)
-    size_kb = os.path.getsize(path) / 1024
-    print(f'[导出] {name}.glb  {size_kb:.1f} KB  三角面 {tris}')
+    materials_used = set()
+    lo = [1e9, 1e9, 1e9]
+    hi = [-1e9, -1e9, -1e9]
+    for o in exported:
+        if o.type != 'MESH':
+            continue
+        o.data.calc_loop_triangles()
+        tris += len(o.data.loop_triangles)
+        for slot in o.material_slots:
+            if slot.material:
+                materials_used.add(slot.material.name)
+        for v in o.data.vertices:
+            w = o.matrix_world @ v.co
+            pt = (w.x, w.z, -w.y)
+            for i in range(3):
+                lo[i] = min(lo[i], pt[i])
+                hi[i] = max(hi[i], pt[i])
+    nodes = sorted(o.name for o in exported)
+    anchors = {o.name[7:]: _round3((o.location.x, o.location.z, -o.location.y))
+               for o in exported if o.type == 'EMPTY' and o.name.startswith('Anchor_')}
+    dynamic = sorted(k for k in materials_used if MATERIALS.get(k, {}).get('cloneable'))
+    info = dict(ASSET_META)
+    info.update(meta)
+    entry = {
+        'file': f'assets/world/{name}.glb',
+        'bytes': os.path.getsize(path),
+        'tris': tris,
+        'meta': info,
+        'nodes': nodes,
+        'movable': list(info.get('movable', [])),
+        'materials': sorted(materials_used),
+        'dynamicMaterials': dynamic,
+        'anchors': anchors,
+        'bounds': {
+            'min': _round3(lo) if tris else [0, 0, 0],
+            'max': _round3(hi) if tris else [0, 0, 0],
+            'size': _round3([hi[i] - lo[i] for i in range(3)]) if tris else [0, 0, 0],
+        },
+    }
+    _update_manifest(name, entry)
+    size_kb = entry['bytes'] / 1024
+    print(f'[导出] {name}.glb  {size_kb:.1f} KB  三角面 {tris}  节点 {len(nodes)}  锚点 {len(anchors)}')
     return path
 
 

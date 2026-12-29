@@ -11,7 +11,8 @@
     "regression": "node tools/drive-regression.mjs",
     "scan": "node tools/landing-scan.mjs",
     "perf": "node tools/perf-route.mjs",
-    "journey": "node tools/e2e-journey.mjs"
+    "journey": "node tools/e2e-journey.mjs",
+    "assets:check": "node tools/world-assets-check.mjs"
   },
   "keywords": [],
   "author": "",

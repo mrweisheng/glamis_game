@@ -304,6 +304,11 @@ def build(preview=True):
 
     # 合并静态网格
     C.join(static, 'M02_Static')
+    C.asset_meta(theme='utility', role='hero', archetype='pump-skid',
+                 movable=['Wheel', 'GaugeNeedle', 'Reflector'], budgetTris=52000)
+    C.anchor('Beacon', (0, 0, 0))
+    C.anchor('Glow_0', (-1.75, 0.72, 2.66))
+    C.anchor('Label', (0, 0, 4.5))
 
     C.export_glb(NAME)
     if preview:

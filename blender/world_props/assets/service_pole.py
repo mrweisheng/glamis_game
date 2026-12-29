@@ -41,6 +41,10 @@ def build(preview=True):
     parts.append(C.cyl('svc_clamp', 0.064, 0.045, loc=(0, 0, 1.90), segs=16, material='Iron', bevel=0.006))
 
     C.join(parts, 'ServicePole_Static')
+    C.asset_meta(theme='utility', role='connector', archetype='service-pole',
+                 movable=[], budgetTris=6000)
+    C.anchor('Top', (0, 0, TOP_LOCAL))
+    C.anchor('Glow_0', (0.36, 0, 2.05))
     C.export_glb(NAME)
     if preview:
         views = [

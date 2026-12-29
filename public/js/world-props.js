@@ -7,7 +7,8 @@ import { MISSION_DATA, INITIAL_SPAWN, PICKUP_SPAWN } from './mission-data.js';
 import { MISSION_STATUS } from './mission-status.js';
 import { t as T } from './text.js';
 import { mechanismPose } from './mechanism-pose.js';
-import { instantiateWorldAsset, applyCanvasMap, setLampColor, adoptLampMaterial } from './world-assets.js';
+import { instantiateWorldAsset, anchorOf, applyCanvasMap, setLampColor, adoptLampMaterial } from './world-assets.js';
+import { siteRecipeFor } from './site-recipes.js';
 
 const SIGN_W = 720, SIGN_H = 160;
 
@@ -382,9 +383,11 @@ function makeM01(inst) {
   const flip = inst.root.getObjectByName('FlipPanel');
   const roofFlag = inst.root.getObjectByName('RoofFlag');
   const glow = makeGlow(0xffb34d, 2.6);
-  glow.position.set(1.28, 2.28, 0.98);
+  glow.position.copy(anchorOf(inst, 'Glow_0', [1.28, 2.28, 0.98]));
   g.add(glow);
-  const label = makeLabel(); label.sprite.position.set(0.1, 4.35, 0); g.add(label.sprite);
+  const label = makeLabel();
+  label.sprite.position.copy(anchorOf(inst, 'Label', [0.1, 4.35, 0]));
+  g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a); g.add(beacon);
   return { group: g, label, beacon, lampMat, glows: [glow], mechanism: { flip, roofFlag } };
 }
@@ -401,9 +404,11 @@ function makeM02(inst) {
   const needle = inst.root.getObjectByName('GaugeNeedle');
   const reflector = inst.root.getObjectByName('Reflector');
   const glow = makeGlow(0xffb34d, 2.4);
-  glow.position.set(-1.75, 2.66, -0.72);
+  glow.position.copy(anchorOf(inst, 'Glow_0', [-1.75, 2.66, -0.72]));
   g.add(glow);
-  const label = makeLabel(); label.sprite.position.set(0, 4.5, 0); g.add(label.sprite);
+  const label = makeLabel();
+  label.sprite.position.copy(anchorOf(inst, 'Label', [0, 4.5, 0]));
+  g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a); g.add(beacon);
   return {
     group: g, label, beacon, lampMat, glows: [glow], mechanism: { wheel, needle, reflector },
@@ -418,24 +423,28 @@ function makeNorthPole(inst) {
   const { materials } = inst;
   const lampMat = materials.LampGlow;
   const glows = [];
-  for (const lx of [-0.4, 0.9, 2.2]) {
+  const glowFallbacks = [[-0.4, 10.37, 0.48], [0.9, 10.37, 0.48], [2.2, 10.37, 0.48]];
+  glowFallbacks.forEach((fb, i) => {
     const gl = makeGlow(0xffe2a8, 3.4);
-    gl.position.set(lx, 10.37, 0.48);
+    gl.position.copy(anchorOf(inst, `Glow_${i}`, fb));
     g.add(gl); glows.push(gl);
-  }
+  });
   const point = new THREE.PointLight(0xffe2a8, 0, 90, 2);
-  point.position.set(0, 10.2, 0);
+  point.position.copy(anchorOf(inst, 'Light', [0, 10.2, 0]));
   g.add(point);
-  const label = makeLabel(); label.sprite.position.set(0, 6.2, 0); g.add(label.sprite);
+  const label = makeLabel();
+  label.sprite.position.copy(anchorOf(inst, 'Label', [0, 6.2, 0]));
+  g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a); g.add(beacon);
   const wheel = inst.root.getObjectByName('Wheel');
   const leverPivot = inst.root.getObjectByName('Lever');
   const indicator = inst.root.getObjectByName('Indicator');
+  const cableStart = anchorOf(inst, 'CableStart', [1.8, 2.16, -0.92]);
   return {
     group: g, label, beacon, lampMat, pointLight: point, glows,
     mechanism: { wheel, leverPivot, indicator },
-    // 引上电缆起点（配电柜顶出线盒，模型本地 Three 坐标）
-    serviceOrigin: { x: 1.8, y: 2.16, z: -0.92 },
+    // 引上电缆起点（配电柜顶出线盒，来自 GLB 的 Anchor_CableStart）
+    serviceOrigin: { x: cableStart.x, y: cableStart.y, z: cableStart.z },
   };
 }
 
@@ -453,17 +462,18 @@ function makePickupCarport(inst, terrainData, spawn) {
   g.position.set(cx, centerY + avg, cz);
   const lampMat = inst.materials.LampShelter;
   const glows = [];
-  for (const z of [-1.8, 1.8]) {
+  [[0, 2.88, -1.8], [0, 2.88, 1.8]].forEach((fb, i) => {
     const gl = makeGlow(0xffe2a8, 3.0);
-    gl.position.set(0, 2.88, z);
+    gl.position.copy(anchorOf(inst, `Glow_${i}`, fb));
     g.add(gl); glows.push(gl);
-  }
+  });
   const light = new THREE.PointLight(0xffe2a8, 0, 38, 2);
-  light.position.set(0, 2.85, 0);
+  light.position.copy(anchorOf(inst, 'Light', [0, 2.85, 0]));
   g.add(light);
+  const attach = anchorOf(inst, 'Attach', [2.35, 3.12, 3.65]);
   return {
     group: g, light, glows, lampMat,
-    attach: { x: cx + 2.35, y: centerY + avg + 3.12, z: cz + 3.65 },
+    attach: { x: cx + attach.x, y: centerY + avg + attach.y, z: cz + attach.z },
     info: {
       centerX: cx, centerZ: cz, bayWidth: 4.7, bayLength: 7.3,
       eaveClearance: 3.05 + (gMax - avg),
@@ -493,12 +503,14 @@ function makeNorthServiceLink(terrainData, start, end, shelterLampMat) {
     const inst = instantiateWorldAsset('servicePole');
     if (inst) {
       adoptLampMaterial(inst.root, 'LampShelter', shelterLampMat);
-      const sy = h / 2.70; // 模型本地杆顶（绝缘子顶）高度 2.70 米
+      const top = anchorOf(inst, 'Top', [0, 2.70, 0]);
+      const sy = h / Math.max(0.1, top.y); // 模型本地杆顶（绝缘子顶）高度，来自 Anchor_Top
       inst.root.position.set(x, baseY - 0.02, z);
       inst.root.scale.set(1, sy, 1);
       g.add(inst.root);
+      const gAnchor = anchorOf(inst, 'Glow_0', [0.36, 2.05, 0]);
       const gl = makeGlow(0xffe2a8, 3.0);
-      gl.position.set(x + 0.36, baseY - 0.02 + 2.05 * sy, z);
+      gl.position.set(x + gAnchor.x, baseY - 0.02 + gAnchor.y * sy, z + gAnchor.z);
       g.add(gl); glows.push(gl);
     } else {
       // 兜底：简易灯杆（模型缺失时仍保持通电灯效与电缆高度）
@@ -524,22 +536,31 @@ function makeNorthServiceLink(terrainData, start, end, shelterLampMat) {
   return { group: g, glows, info: { poleCount: 2, cableSegments: pts.length } };
 }
 
-// ---------- 通用任务现场站（普通点 / 设施点 GLB） ----------
-function makeSiteProp(m, inst) {
+// ---------- 通用任务现场站（配方驱动：普通点 / 设施点 / 后续主题点位共用） ----------
+function makeSiteProp(m, inst, recipe) {
   const g = new THREE.Group();
   g.add(inst.root);
   const lampMat = inst.materials.LampGlow;
-  const kind = m.nodeType || 'normal';
-  const facility = kind === 'facility';
-  const glow = makeGlow(0xffb34d, facility ? 2.4 : 2.6);
-  glow.position.set(facility ? 0.05 : 0, facility ? 2.25 : 3.23, facility ? 0.34 : -0.10);
-  g.add(glow);
+  const glows = [];
+  const glowCfg = recipe.glow || { anchors: ['Glow_0'], color: 0xffb34d, scale: 2.5 };
+  (glowCfg.anchors || ['Glow_0']).forEach((name, i) => {
+    const fb = (glowCfg.fallback && glowCfg.fallback[i]) || [0, 3, 0];
+    const gl = makeGlow(glowCfg.color ?? 0xffb34d, glowCfg.scale ?? 2.5);
+    gl.position.copy(anchorOf(inst, name, fb));
+    g.add(gl); glows.push(gl);
+  });
+  const labelCfg = recipe.label || { anchor: 'Label', fallback: [0, 3.98, 0] };
   const label = makeLabel();
-  label.sprite.position.set(0, facility ? 4.55 : 3.98, 0);
+  label.sprite.position.copy(anchorOf(inst, labelCfg.anchor || 'Label', labelCfg.fallback || [0, 3.98, 0]));
   g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a);
   g.add(beacon);
-  return { group: g, label, beacon, lampMat, glows: [glow], mechanism: {} };
+  const mechanism = {};
+  for (const [role, nodeName] of Object.entries(recipe.mechanism || {})) {
+    const node = inst.root.getObjectByName(nodeName);
+    if (node) mechanism[role] = node;
+  }
+  return { group: g, label, beacon, lampMat, glows, mechanism };
 }
 
 // ---------- 模型缺失时的兜底现场牌（保证任务逻辑与测试契约仍可用） ----------
@@ -630,9 +651,9 @@ export function createWorldProps({ scene, terrainData, missions }) {
       const inst = instantiateWorldAsset('northPole', { isolate: ['LampGlow'] });
       built = inst ? makeNorthPole(inst) : makeFallbackProp(m);
     } else {
-      const key = (m.nodeType || 'normal') === 'facility' ? 'siteFacility' : 'siteNormal';
-      const inst = instantiateWorldAsset(key, { isolate: ['LampGlow'] });
-      built = inst ? makeSiteProp(m, inst) : makeFallbackProp(m);
+      const recipe = siteRecipeFor(m);
+      const inst = instantiateWorldAsset(recipe.asset, { isolate: recipe.isolate || ['LampGlow'] });
+      built = inst ? makeSiteProp(m, inst, recipe) : makeFallbackProp(m);
     }
     const y = terrainData.height(propAnchor.x, propAnchor.z);
     built.group.position.set(propAnchor.x, y + 0.04, propAnchor.z);
@@ -765,8 +786,7 @@ export function createWorldProps({ scene, terrainData, missions }) {
         setLampColor(p.lampMat, lampColor, done ? 1.1 : tracked ? 2.2 : hidden ? 0.05 : 1.5);
         p.beacon.material.color.setHex(tracked ? 0xff8a4a : 0xffcf7a);
         p.beacon.visible = !done && !hidden;
-        const gl = p.glows[0];
-        if (gl) {
+        for (const gl of p.glows) {
           gl.visible = !hidden;
           gl.material.color.setHex(done ? 0x9fe0ad : tracked ? 0xff8a4a : 0xffb34d);
           gl.material.opacity = done ? 0.55 : tracked ? 0.72 : hidden ? 0 : 0.32;

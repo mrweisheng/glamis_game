@@ -253,6 +253,14 @@ def build(preview=True):
         static.append(C.box('feed_clamp', (0.16, 0.14, 0.06), (0.18, 0.02, cz), material='Iron', bevel=0.01, seg=1))
 
     C.join(static, 'NorthPole_Static')
+    C.asset_meta(theme='utility', role='hero', archetype='utility-pole',
+                 movable=['Wheel', 'Lever', 'Indicator'], budgetTris=46000)
+    C.anchor('Beacon', (0, 0, 0))
+    for i, ax in enumerate((-0.4, 0.9, 2.2)):
+        C.anchor(f'Glow_{i}', (ax, -0.48, 10.37))
+    C.anchor('Label', (0, 0, 6.2))
+    C.anchor('Light', (0, 0, 10.2))
+    C.anchor('CableStart', (1.8, 0.92, 2.16))
 
     C.export_glb(NAME)
     if preview:

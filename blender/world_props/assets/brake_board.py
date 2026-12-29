@@ -72,6 +72,8 @@ def build(preview=True):
         parts.append(C.box('spike_head', (0.05, 0.05, 0.04), (sx, 0, 0.37), material='Orange', bevel=0.008, seg=1))
 
     C.join(parts, 'BrakeBoard_Static')
+    C.asset_meta(theme='timing', role='dressing', archetype='barricade-board',
+                 movable=[], budgetTris=7000)
     path = C.export_glb(NAME)
     if preview:
         views = [

@@ -1,7 +1,9 @@
 # Glamis 世界建筑与设施：Blender 源脚本
 
 本目录用 Python 脚本在 Blender（5.x，本机实测 5.3.1）里程序化建模游戏的任务现场建筑、车库与地标，
-导出 GLB 到 `assets/world/`。所有模型、材质、贴图与预览都可重复重建，不依赖外部素材或插件。
+导出 GLB 到 `assets/world/`，并自动生成 `assets/world/manifest.json`（节点 / 材质 / 锚点 / 包围盒 / 预算）。
+所有模型、材质、贴图与预览都可重复重建，不依赖外部素材或插件。
+完整的复用方法、主题原型与新增点位流程见 [`docs/世界资产与复用规范-v1.md`](../../docs/世界资产与复用规范-v1.md)。
 
 ## 重建
 
@@ -61,6 +63,33 @@
 - 牌面/表盘等需要贴画布贴图的材质在建模时由 `common.uv_planar_y()` 写入 0..1 归一化 UV；
   glTF 导出会翻转 V，因此运行时 `applyCanvasMap()` 会把 `CanvasTexture.flipY` 设为 `false`。
 - 相机/灯光等预览对象在导出后创建，不会写入 GLB。
+
+## 组件库（`kit.py`）
+
+`kit.py` 沉淀了可跨点位复用的成品子装配，新增点位优先从这里拼装，再补独有的轮廓件：
+
+| 组件 | 函数 | 用途 |
+| --- | --- | --- |
+| 下沉混凝土基座 | `pad` | 任务站点/设备底座，裙边沉入沙丘避免悬空 |
+| 柱脚钢板 + 地脚螺栓 | `anchor_plate` | 钢柱、桅杆、灯柱 |
+| H 型钢柱 | `h_column` | 车棚刚架、门架、塔架 |
+| 太阳能板 | `solar_panel` | 离网站点、监测设备 |
+| 旗杆 + 双面旗布 | `flagpole` / `cloth` | 任务点、赛道口、营地 |
+| 笼罩警示灯柱 | `beacon_post` | 所有状态灯点位（返回灯罩中心坐标） |
+| 现场陈列件 | `drum` / `crate` / `tire` / `traffic_cone` / `cooler` / `jerry_can` | 环境叙事小件 |
+
+`assets/site_station.py` 是使用 `kit.py` 的标准范式；`pickup_carport.py` 的 H 型钢柱也已改用 `kit.h_column`。
+
+## 锚点与清单（`manifest.json`）
+
+- 用 `C.anchor('Glow_0', (x, y_bl, z_bl))` 创建空节点 `Anchor_*`：导出后为 Three 本地坐标（x, y, z_three），
+  供发光、标签、点光源、接线与缩放基准使用；运行时不需在 JS 里写死坐标。
+- `C.asset_meta(theme=..., role=..., archetype=..., movable=[...], budgetTris=...)` 登记元数据。
+- `export_glb()` 会把资产条目合并进 `assets/world/manifest.json`（含 `file/bytes/tris/meta/nodes/movable/
+  materials/dynamicMaterials/anchors/bounds`），并打印节点与锚点数量。
+- 导出后在仓库根目录运行 `npm run assets:check`（`tools/world-assets-check.mjs`）校验 GLB 与清单一致性、
+  命名契约、动态材质、UV、自发光与预算；`tests/world-assets.test.js` 也会在 `npm test` 中执守。
+  新增资产需同时在 `tools/world-assets-check.mjs` 的 `CONTRACT` 里登记 `movable`/`dynamic`/`anchors`。
 
 ## 公共库（`common.py`）要点
 

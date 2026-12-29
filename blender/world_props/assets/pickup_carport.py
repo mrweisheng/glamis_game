@@ -9,6 +9,7 @@
 import math
 from mathutils import Vector, Matrix
 import common as C
+import kit as K
 
 NAME = 'pickup_carport'
 HALF_W = 2.35
@@ -18,22 +19,6 @@ RIDGE_Z = 3.74
 SLOPE = (RIDGE_Z - 3.18) / HALF_W  # 椽条中心线坡度：0.2383
 ANG = math.atan(SLOPE)
 SHEET_LIFT = 0.205  # 屋面板中心线相对椽条中心线的抬高量（檩条 + 板厚）
-
-
-def h_column(parts, x, y, h=2.86):
-    """H 型钢柱：两片翼缘 + 腹板，柱顶柱脚加钢板。"""
-    for sx in (-0.072, 0.072):
-        parts.append(C.box('col_flange', (0.026, 0.17, h), (x + sx, y, 0.20 + h / 2), material='SteelDark', bevel=0.008, seg=1))
-    parts.append(C.box('col_web', (0.12, 0.026, h), (x, y, 0.20 + h / 2), material='SteelDark', bevel=0.006, seg=1))
-    parts.append(C.box('col_base', (0.36, 0.36, 0.035), (x, y, 0.218), material='Iron', bevel=0.01, seg=1))
-    for bx in (-0.12, 0.12):
-        for by in (-0.12, 0.12):
-            parts.append(C.bolt('col_anchor', (x + bx, y + by, 0.26), r=0.022, h=0.045, material='Steel'))
-    parts.append(C.box('col_cap', (0.24, 0.22, 0.03), (x, y, 3.075), material='Iron', bevel=0.008, seg=1))
-    # 柱脚加劲肋
-    for sx in (-1, 1):
-        parts.append(C.box('col_gusset', (0.03, 0.14, 0.18), (x + sx * 0.13, y, 0.31),
-                           rot=(0, 0, 0), material='SteelDark', bevel=0.006, seg=1))
 
 
 def sheet_bolts(parts, y_list, material='Iron'):
@@ -63,7 +48,7 @@ def build(preview=True):
     # ---------- 三榀门式刚架：H 柱 + 桁架梁 ----------
     for fy in (-HALF_L, 0.0, HALF_L):
         for px in (-HALF_W, HALF_W):
-            h_column(static, px, fy, h=2.86)
+            K.h_column(static, px, fy, base_z=0.20, top_z=3.06)
             # 柱顶内侧膝撑（沿 X）
             static.append(C.pipe('knee_x', [(px * 0.93, fy, 2.52), (px * 0.78, fy, 2.86), (px * 0.62, fy, 3.06)], 0.032, 'SteelDark'))
         # 下弦拉梁（工字钢：上下翼缘 + 腹板）
@@ -198,6 +183,12 @@ def build(preview=True):
                                        (1.2, -2.25, 2.98), (0.4, -1.95, 3.0)], 0.020, 'Rubber'))
 
     C.join(static, 'Carport_Static')
+    C.asset_meta(theme='service', role='garage', archetype='vehicle-bay',
+                 movable=[], budgetTris=68000)
+    C.anchor('Glow_0', (0, 1.8, 2.88))
+    C.anchor('Glow_1', (0, -1.8, 2.88))
+    C.anchor('Light', (0, 0, 2.85))
+    C.anchor('Attach', (2.35, -3.65, 3.12))
 
     C.export_glb(NAME)
     if preview:

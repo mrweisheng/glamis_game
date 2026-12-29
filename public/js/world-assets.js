@@ -62,7 +62,9 @@ export function hasWorldAsset(key) {
 /**
  * 克隆一份资产实例。
  * isolate：需要按实例独立克隆的材质名（灯罩按现场状态变色、牌面各自贴画布贴图时使用）。
- * 返回 { root, materials }；未加载成功时返回 null。
+ * 返回 { root, materials, anchors }；anchors 是 GLB 里 Anchor_* 空节点在实例根坐标系的本地坐标
+ * （Three 坐标，+X 右、+Y 上、+Z 正面），用于发光、标签、点光源、接线等，避免在 JS 里写死坐标。
+ * 未加载成功时返回 null。
  */
 export function instantiateWorldAsset(key, { isolate = [] } = {}) {
   const tpl = templates[key];
@@ -71,6 +73,7 @@ export function instantiateWorldAsset(key, { isolate = [] } = {}) {
   const isolateSet = new Set(isolate);
   const cloned = new Map();
   const materials = {};
+  const anchors = {};
   root.traverse((o) => {
     if (!o.isMesh) return;
     const src = Array.isArray(o.material) ? o.material : [o.material];
@@ -91,7 +94,23 @@ export function instantiateWorldAsset(key, { isolate = [] } = {}) {
     });
     o.material = Array.isArray(o.material) ? out : out[0];
   });
-  return { root, materials };
+  // 收集锚点：换算到实例根坐标系，保证节点挂在父级下也能取到正确位置
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  root.traverse((o) => {
+    if (o.name && o.name.startsWith('Anchor_')) {
+      const v = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(invRoot);
+      anchors[o.name.slice(7)] = v;
+    }
+  });
+  return { root, materials, anchors };
+}
+
+/** 读取资产锚点：优先用 GLB 的 Anchor_<name>，缺失时退回 JS 里的保守常量（Three 本地坐标）。 */
+export function anchorOf(inst, name, fallback = [0, 0, 0]) {
+  const a = inst?.anchors?.[name];
+  if (a) return a.clone();
+  return new THREE.Vector3(fallback[0] || 0, fallback[1] || 0, fallback[2] || 0);
 }
 
 /** 把画布贴图贴到牌面/表盘材质上（覆盖原有做旧底色，保留 PBR 金属度/粗糙度可调）。 */

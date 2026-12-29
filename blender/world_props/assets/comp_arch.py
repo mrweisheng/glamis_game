@@ -120,6 +120,9 @@ def build(preview=True):
         parts.append(C.pipe('stay_cable', [(sx, 0, 4.55), (sx * 0.72, 0, 5.05), (sx * 0.42, 0, 5.62)], 0.022, 'Steel'))
 
     C.join(parts, 'CompArch_Static')
+    C.asset_meta(theme='timing', role='landmark', archetype='start-arch',
+                 movable=[], budgetTris=28000)
+    C.anchor('Label', (0, 0, 6.9))
     path = C.export_glb(NAME)
     if preview:
         views = [

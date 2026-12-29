@@ -248,6 +248,11 @@ def build(preview=True):
 
     # 合并静态网格，减少绘制调用
     C.join(static, 'M01_Static')
+    C.asset_meta(theme='timing', role='hero', archetype='timing-shelter',
+                 movable=['FlipPanel', 'RoofFlag'], budgetTris=40000)
+    C.anchor('Beacon', (0, 0, 0.04))
+    C.anchor('Glow_0', (1.28, -0.98, 2.28))
+    C.anchor('Label', (0.1, 0, 4.35))
 
     C.export_glb(NAME)
     if preview:

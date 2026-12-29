@@ -105,8 +105,9 @@ node server.js 8080
 - `debug-teleport.js`：`?debug` 调试传送。
 - `hud-controller.js`：任务/四驱/停车交互 HUD、速度转速、雷达与提示消息。
 - `persistence.js`：3 槽快照、读档恢复与自动保存。
-- `world-assets.js`：世界建筑与设施 GLB 预加载、实例克隆、牌面画布贴图与灯具材质控制。
-- `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化（机构节点驱动三站 GLB 模型）。
+- `world-assets.js`：世界建筑与设施 GLB 预加载、实例克隆、`Anchor_*` 锚点读取、牌面画布贴图与灯具材质控制。
+- `site-recipes.js`：任务现场配方表（任务 → GLB / 动态材质 / 发光与标签锚点 / 机制节点），新主题点位登记即用。
+- `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化（三站 GLB 专用工厂 + 配方驱动通用现场站）。
 - `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群（道班房与发车拱门使用 GLB 模型）。
 - `visual-zones.js`：把五种地表面域烘焙成地形视觉遮罩。
 - `track-log.js`：本地车辙记录与 IndexedDB 48 小时持久化。
@@ -117,11 +118,15 @@ node server.js 8080
 
 ```bash
 npm test
+npm run assets:check
 npm run smoke
 ```
 
-`npm test` 覆盖控制重绑定、双车状态槽、四驱、任务、探索、停车交互、存档、局部地表、音频混音、导入导出契约、禁用残留与车辙本地记录。
+`npm test` 覆盖控制重绑定、双车状态槽、四驱、任务、探索、停车交互、存档、局部地表、音频混音、导入导出契约、禁用残留、车辙本地记录以及世界资产契约（`tests/world-assets.test.js`）。
+`npm run assets:check` 校验 `assets/world/` 的 GLB 与 `manifest.json` 一致性、节点/材质/锚点命名与三角面预算。
 `npm run smoke` 是浏览器端到端检查（需本机安装 `agent-browser`）：启动本地服务器，验证地图打开与暂停、北杆解锁、皮卡切换、座舱视角、驾驶、4H/4L 切换以及保存刷新后的读档恢复。
+
+世界资产与地图扩展的美术规范、主题原型、组件库与新增点位流程见 [`docs/世界资产与复用规范-v1.md`](docs/世界资产与复用规范-v1.md)。
 
 ## 许可与来源
 

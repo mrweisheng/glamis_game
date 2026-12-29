@@ -1,0 +1,771 @@
+{
+  "version": 1,
+  "generatedBy": "blender/world_props/build.py",
+  "coordinateSystem": "glTF/Three: +X right, +Y up, +Z front (Blender -Y is front)",
+  "assets": {
+    "brake_board": {
+      "file": "assets/world/brake_board.glb",
+      "bytes": 184480,
+      "tris": 4420,
+      "meta": {
+        "theme": "timing",
+        "role": "dressing",
+        "archetype": "barricade-board",
+        "movable": [],
+        "budgetTris": 7000
+      },
+      "nodes": [
+        "BrakeBoard_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "BrakeFace",
+        "Iron",
+        "Orange",
+        "Steel",
+        "SteelDark",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "BrakeFace"
+      ],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -1.029,
+          -0.022,
+          -0.62
+        ],
+        "max": [
+          1.029,
+          1.89,
+          0.62
+        ],
+        "size": [
+          2.059,
+          1.912,
+          1.24
+        ]
+      }
+    },
+    "comp_arch": {
+      "file": "assets/world/comp_arch.glb",
+      "bytes": 740940,
+      "tris": 20652,
+      "meta": {
+        "theme": "timing",
+        "role": "landmark",
+        "archetype": "start-arch",
+        "movable": [],
+        "budgetTris": 28000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "CompArch_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "BannerFace",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "Orange",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [
+        "BannerFace"
+      ],
+      "anchors": {
+        "Label": [
+          0.0,
+          6.9,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -4.78,
+          -0.34,
+          -1.49
+        ],
+        "max": [
+          4.78,
+          7.11,
+          1.49
+        ],
+        "size": [
+          9.56,
+          7.45,
+          2.98
+        ]
+      }
+    },
+    "glamis_cabin": {
+      "file": "assets/world/glamis_cabin.glb",
+      "bytes": 1737704,
+      "tris": 49168,
+      "meta": {
+        "theme": "camp",
+        "role": "landmark",
+        "archetype": "maintenance-station",
+        "movable": [],
+        "budgetTris": 60000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "Cabin_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Black",
+        "Blue",
+        "Brass",
+        "Concrete",
+        "ConcreteDark",
+        "Copper",
+        "Cream",
+        "GlassDark",
+        "Iron",
+        "Orange",
+        "Red",
+        "Rubber",
+        "Rust",
+        "RustDark",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "Timber",
+        "TimberDark",
+        "White",
+        "Yellow"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Label": [
+          0.0,
+          4.7,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -6.715,
+          -0.3,
+          -3.138
+        ],
+        "max": [
+          4.666,
+          5.055,
+          3.97
+        ],
+        "size": [
+          11.381,
+          5.355,
+          7.108
+        ]
+      }
+    },
+    "m01_shelter": {
+      "file": "assets/world/m01_shelter.glb",
+      "bytes": 1171720,
+      "tris": 32396,
+      "meta": {
+        "theme": "timing",
+        "role": "hero",
+        "archetype": "timing-shelter",
+        "movable": [
+          "FlipPanel",
+          "RoofFlag"
+        ],
+        "budgetTris": 40000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "BeaconLens_Lens",
+        "FlipPanel",
+        "M01_Static",
+        "RoofFlag"
+      ],
+      "movable": [
+        "FlipPanel",
+        "RoofFlag"
+      ],
+      "materials": [
+        "Black",
+        "Brass",
+        "ClothCream",
+        "ClothOrange",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "FlipBack",
+        "FlipFront",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Red",
+        "Rubber",
+        "Rust",
+        "RustDark",
+        "Solar",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "White",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "FlipBack",
+        "FlipFront",
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.04,
+          0.0
+        ],
+        "Glow_0": [
+          1.28,
+          2.28,
+          0.98
+        ],
+        "Label": [
+          0.1,
+          4.35,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.17,
+          -0.435,
+          -1.57
+        ],
+        "max": [
+          2.17,
+          4.188,
+          1.657
+        ],
+        "size": [
+          4.34,
+          4.623,
+          3.227
+        ]
+      }
+    },
+    "m02_pump": {
+      "file": "assets/world/m02_pump.glb",
+      "bytes": 1579260,
+      "tris": 45736,
+      "meta": {
+        "theme": "utility",
+        "role": "hero",
+        "archetype": "pump-skid",
+        "movable": [
+          "Wheel",
+          "GaugeNeedle",
+          "Reflector"
+        ],
+        "budgetTris": 52000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "BeaconLens_Lens",
+        "GaugeNeedle",
+        "M02_Static",
+        "Reflector",
+        "Wheel"
+      ],
+      "movable": [
+        "Wheel",
+        "GaugeNeedle",
+        "Reflector"
+      ],
+      "materials": [
+        "Black",
+        "Blue",
+        "Brass",
+        "Concrete",
+        "ConcreteDark",
+        "Copper",
+        "Cream",
+        "GaugeFace",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Red",
+        "ReflectorFace",
+        "Rubber",
+        "RustDark",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "TimberDark",
+        "White",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "GaugeFace",
+        "LampGlow",
+        "ReflectorFace"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Glow_0": [
+          -1.75,
+          2.66,
+          -0.72
+        ],
+        "Label": [
+          0.0,
+          4.5,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.59,
+          -0.35,
+          -1.82
+        ],
+        "max": [
+          2.59,
+          2.83,
+          1.82
+        ],
+        "size": [
+          5.18,
+          3.18,
+          3.64
+        ]
+      }
+    },
+    "north_pole": {
+      "file": "assets/world/north_pole.glb",
+      "bytes": 1442644,
+      "tris": 40188,
+      "meta": {
+        "theme": "utility",
+        "role": "hero",
+        "archetype": "utility-pole",
+        "movable": [
+          "Wheel",
+          "Lever",
+          "Indicator"
+        ],
+        "budgetTris": 46000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_CableStart",
+        "Anchor_Glow_0",
+        "Anchor_Glow_1",
+        "Anchor_Glow_2",
+        "Anchor_Label",
+        "Anchor_Light",
+        "Cabinet",
+        "Indicator",
+        "Lever",
+        "NorthPole_Static",
+        "Wheel",
+        "pole_lamp_0_Lens",
+        "pole_lamp_1_Lens",
+        "pole_lamp_2_Lens"
+      ],
+      "movable": [
+        "Wheel",
+        "Lever",
+        "Indicator"
+      ],
+      "materials": [
+        "Black",
+        "Brass",
+        "Ceramic",
+        "Concrete",
+        "ConcreteDark",
+        "Copper",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Red",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "White",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Glow_0": [
+          -0.4,
+          10.37,
+          0.48
+        ],
+        "Glow_1": [
+          0.9,
+          10.37,
+          0.48
+        ],
+        "Glow_2": [
+          2.2,
+          10.37,
+          0.48
+        ],
+        "Label": [
+          0.0,
+          6.2,
+          0.0
+        ],
+        "Light": [
+          0.0,
+          10.2,
+          0.0
+        ],
+        "CableStart": [
+          1.8,
+          2.16,
+          -0.92
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.72,
+          -0.33,
+          -2.72
+        ],
+        "max": [
+          2.737,
+          12.565,
+          2.72
+        ],
+        "size": [
+          5.457,
+          12.895,
+          5.44
+        ]
+      }
+    },
+    "pickup_carport": {
+      "file": "assets/world/pickup_carport.glb",
+      "bytes": 2288668,
+      "tris": 61508,
+      "meta": {
+        "theme": "service",
+        "role": "garage",
+        "archetype": "vehicle-bay",
+        "movable": [],
+        "budgetTris": 68000
+      },
+      "nodes": [
+        "Anchor_Attach",
+        "Anchor_Glow_0",
+        "Anchor_Glow_1",
+        "Anchor_Light",
+        "Carport_Static",
+        "carport_lamp_0_Lens",
+        "carport_lamp_1_Lens"
+      ],
+      "movable": [],
+      "materials": [
+        "Black",
+        "Blue",
+        "Brass",
+        "Ceramic",
+        "Concrete",
+        "ConcreteDark",
+        "Iron",
+        "LampShelter",
+        "Orange",
+        "Red",
+        "Rubber",
+        "Rust",
+        "RustDark",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [
+        "LampShelter"
+      ],
+      "anchors": {
+        "Glow_0": [
+          0.0,
+          2.88,
+          -1.8
+        ],
+        "Glow_1": [
+          0.0,
+          2.88,
+          1.8
+        ],
+        "Light": [
+          0.0,
+          2.85,
+          0.0
+        ],
+        "Attach": [
+          2.35,
+          3.12,
+          3.65
+        ]
+      },
+      "bounds": {
+        "min": [
+          -3.04,
+          -0.19,
+          -4.28
+        ],
+        "max": [
+          3.229,
+          4.024,
+          4.28
+        ],
+        "size": [
+          6.269,
+          4.214,
+          8.56
+        ]
+      }
+    },
+    "service_pole": {
+      "file": "assets/world/service_pole.glb",
+      "bytes": 162168,
+      "tris": 3948,
+      "meta": {
+        "theme": "utility",
+        "role": "connector",
+        "archetype": "service-pole",
+        "movable": [],
+        "budgetTris": 6000
+      },
+      "nodes": [
+        "Anchor_Glow_0",
+        "Anchor_Top",
+        "ServicePole_Static",
+        "svc_lamp_Lens"
+      ],
+      "movable": [],
+      "materials": [
+        "Ceramic",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampShelter",
+        "Orange",
+        "Steel",
+        "SteelDark"
+      ],
+      "dynamicMaterials": [
+        "LampShelter"
+      ],
+      "anchors": {
+        "Top": [
+          0.0,
+          2.7,
+          0.0
+        ],
+        "Glow_0": [
+          0.36,
+          2.05,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -0.17,
+          -0.12,
+          -0.305
+        ],
+        "max": [
+          0.665,
+          2.717,
+          0.305
+        ],
+        "size": [
+          0.835,
+          2.837,
+          0.611
+        ]
+      }
+    },
+    "site_facility": {
+      "file": "assets/world/site_facility.glb",
+      "bytes": 404288,
+      "tris": 9764,
+      "meta": {
+        "theme": "utility",
+        "role": "site",
+        "archetype": "supply-station",
+        "movable": [],
+        "budgetTris": 15000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "SiteFacility_Static",
+        "mast_lamp_Lens",
+        "site_lamp_Lens"
+      ],
+      "movable": [],
+      "materials": [
+        "Black",
+        "Blue",
+        "Brass",
+        "ClothCream",
+        "ClothOrange",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Rubber",
+        "Solar",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.02,
+          0.0
+        ],
+        "Glow_0": [
+          0.05,
+          2.25,
+          0.34
+        ],
+        "Label": [
+          0.0,
+          4.55,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.8,
+          -0.47,
+          -1.8
+        ],
+        "max": [
+          1.894,
+          5.715,
+          1.8
+        ],
+        "size": [
+          3.694,
+          6.185,
+          3.6
+        ]
+      }
+    },
+    "site_normal": {
+      "file": "assets/world/site_normal.glb",
+      "bytes": 397728,
+      "tris": 8948,
+      "meta": {
+        "theme": "trail",
+        "role": "site",
+        "archetype": "waypoint-station",
+        "movable": [],
+        "budgetTris": 14000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "SiteNormal_Static",
+        "site_lamp_Lens"
+      ],
+      "movable": [],
+      "materials": [
+        "Blue",
+        "Brass",
+        "ClothCream",
+        "ClothOrange",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "Timber",
+        "TimberDark",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.02,
+          0.0
+        ],
+        "Glow_0": [
+          0.0,
+          3.23,
+          -0.1
+        ],
+        "Label": [
+          0.0,
+          3.98,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.75,
+          -0.47,
+          -1.75
+        ],
+        "max": [
+          1.814,
+          3.604,
+          1.75
+        ],
+        "size": [
+          3.564,
+          4.074,
+          3.5
+        ]
+      }
+    }
+  }
+}
