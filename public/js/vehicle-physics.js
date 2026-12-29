@@ -2,7 +2,7 @@
 // sand tire model (paddle rears, ribbed fronts) with sinkage and digging,
 // 1200 hp big-block V8 through a torque converter and 3-speed automatic.
 // Runs at 1000 Hz. Body axes: +X left, +Y up, +Z forward (right-handed). Units SI.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { tracksFor } from './sand-tracks.js';
 import {
   BASE_DRIVE_PARAMS,
@@ -138,6 +138,10 @@ export class SandrailPhysics {
     this.engineTorqueOut = 0;
     this.time = 0;
     this.hullContact = 0;
+    this.fault = false;
+    this.faultTime = null;
+    this._checkpoint = null;
+    this._checkpointTime = 0;
   }
 
   reset(x, z, yaw) {
@@ -157,6 +161,8 @@ export class SandrailPhysics {
       w.omega = 0; w.angle = 0; w.comp = w.sag; w.compVel = 0; w.steer = 0;
       w.digSink = 0; w.sink = 0; w.staticSink = 0;
     }
+    this.fault = false; this.faultTime = null;
+    this._checkpoint = null; this._checkpointTime = this.time;
   }
 
   // 每帧接收四驱模式参数；沙地车不走这里，保持原后驱公式与状态。
@@ -200,11 +206,38 @@ export class SandrailPhysics {
   get speed() { return this.vel.length(); }
   get forwardSpeed() { return this.vel.dot(_v.set(0, 0, 1).applyQuaternion(this.quat)); }
 
+  isStateFinite() {
+    const vals = [this.pos.x, this.pos.y, this.pos.z, this.quat.x, this.quat.y, this.quat.z, this.quat.w,
+      this.vel.x, this.vel.y, this.vel.z, this.angVelB.x, this.angVelB.y, this.angVelB.z,
+      this.engW, this.rpm, this.axleOmega, this.frontAxleOmega, this.rearAxleOmega];
+    if (!vals.every(Number.isFinite)) return false;
+    return this.wheels.every((w) => Number.isFinite(w.omega + w.angle + w.comp + w.compVel));
+  }
+
   update(dt) {
+    if (this.fault) return;
+    // 非法状态保护：每 0.25 秒留一个有效快照；出现非有限值时停在该快照并停更，等待玩家脱困。
+    if (!this._checkpoint || this.time - this._checkpointTime >= 0.25) {
+      if (!this.isStateFinite()) { this.fault = true; this.faultTime = this.time; return; }
+      this._checkpoint = this.serializeState();
+      this._checkpointTime = this.time;
+    }
     this.acc += Math.min(dt, 0.05);
     let steps = 0;
     while (this.acc >= this.dt && steps < 60) { this.step(this.dt); this.acc -= this.dt; steps++; }
     if (steps >= 60) this.acc = 0;
+    if (!this.isStateFinite()) {
+      const faultTime = this.time;
+      const checkpoint = this._checkpoint;
+      const checkpointTime = this._checkpointTime;
+      if (checkpoint) this.restoreState(checkpoint);
+      this.time = checkpointTime;
+      this._checkpoint = null;
+      this._checkpointTime = checkpointTime;
+      this.fault = true;
+      this.faultTime = faultTime;
+      this.acc = 0;
+    }
   }
 
   _engineTorque(rpm, throttle) {
@@ -251,6 +284,7 @@ export class SandrailPhysics {
     } else { this.wheels[0].steer = 0; this.wheels[1].steer = 0; }
 
     // ---- gearbox ----
+    const finalDrive = s.finalDrive * (this.fourWheelDrive ? this.driveParams.finalDriveMultiplier : 1);
     if (this.shiftTimer > 0) this.shiftTimer -= dt;
     const rpm = this.engW * 30 / Math.PI;
     this.rpm = rpm;
@@ -267,7 +301,8 @@ export class SandrailPhysics {
       if (this.gear >= 1 && this.shiftTimer <= 0 && !(this.holdT > 0)) {
         // shift on (mostly) ground speed so a wheelspin launch up a dune stays in 1st
         const groundW = Math.abs(vFwd) / this.wheels[2].r * 1.6 + 5;
-        const axleRpm = Math.min(this.axleOmega, groundW) * 30 / Math.PI * s.finalDrive;
+        // 4L 必须用含模式倍率的有效终传估算换挡点；继续用基础终传会让一挡越过断油区后才升挡。
+        const axleRpm = Math.min(this.axleOmega, groundW) * 30 / Math.PI * finalDrive;
         if (this.gear < 3 && rpm > s.shiftUp && axleRpm * s.gears[this.gear - 1] > 0.78 * rpm) { this.gear++; this.shiftTimer = s.shiftTime; }
         else if (this.gear > 1 && axleRpm * s.gears[this.gear - 2] < s.shiftDown + inp.throttle * 2600 && axleRpm * s.gears[this.gear - 2] < 6400) { this.gear--; this.shiftTimer = s.shiftTime; }
       }
@@ -321,7 +356,6 @@ export class SandrailPhysics {
     this.throttleEff = throttle;
 
     // ---- torque converter ----
-    const finalDrive = s.finalDrive * (this.fourWheelDrive ? this.driveParams.finalDriveMultiplier : 1);
     const ratio = this.gear === -1 ? -s.reverse * finalDrive : this.gear === 0 ? 0 : s.gears[this.gear - 1] * finalDrive;
     const turbineOmega = this.fourWheelDrive
       ? (this.frontAxleOmega + this.rearAxleOmega) * 0.5
@@ -345,9 +379,11 @@ export class SandrailPhysics {
     }
     const Teng = this._engineTorque(rpm, throttle);
     this.engineTorqueOut = Teng;
-    this.engW += (Teng - Timp) / s.engineInertia * dt;
-    if (this.engW < 300 * Math.PI / 30) this.engW = 300 * Math.PI / 30;
     const Taxle = Tturb * ratio * 0.92;
+    if (!this.fourWheelDrive) {
+      this.engW += (Teng - Timp) / s.engineInertia * dt;
+      if (this.engW < 300 * Math.PI / 30) this.engW = 300 * Math.PI / 30;
+    }
 
     // ---- wheels ----
     const driveAllocation = this.fourWheelDrive
@@ -408,9 +444,11 @@ export class SandrailPhysics {
         w.sink = w.staticSink + w.digSink;
         const brakeT = (w.front ? s.brakeFront : s.brakeRear) * brake + (inp.handbrake && !w.front ? 4000 : 0);
         if (this.fourWheelDrive) {
-          const driveT = w.front ? driveAllocation.frontWheel : driveAllocation.rearWheel;
           const engineT = throttle < 0.05 ? Math.abs(Taxle) * 0.018 * this.driveParams.engineBraking : 0;
-          w.omega = stepWheelOmega(w.omega, driveT, 0, brakeT + engineT + 5, w.inertia, dt);
+          // 四驱耦合稍后统一按同步点限幅，避免悬空轮或低挡高传动比把轮速一步推过涡轮同步点。
+          w._stepRoadT = 0;
+          w._stepResistT = brakeT + engineT + 5;
+          w._stepBaseOmega = stepWheelOmega(w.omega, 0, 0, w._stepResistT, w.inertia, dt);
         } else if (w.front) {
           w.omega -= Math.sign(w.omega) * Math.min(Math.abs(w.omega), (brakeT + 5) / w.inertia * dt);
         }
@@ -528,11 +566,12 @@ export class SandrailPhysics {
       const Trr = crr * Fz * w.r;
 
       if (this.fourWheelDrive) {
-        const driveT = w.front ? driveAllocation.frontWheel : driveAllocation.rearWheel;
         const brakeT = (w.front ? s.brakeFront : s.brakeRear) * brake
           + (inp.handbrake && !w.front ? 6000 : 0);
         const engineT = throttle < 0.05 ? Math.abs(Taxle) * 0.018 * this.driveParams.engineBraking : 0;
-        w.omega = stepWheelOmega(w.omega, driveT, Fx * w.r, brakeT + Trr + engineT + 2, w.inertia, dt);
+        w._stepRoadT = Fx * w.r;
+        w._stepResistT = brakeT + Trr + engineT + 2;
+        w._stepBaseOmega = stepWheelOmega(w.omega, 0, w._stepRoadT, w._stepResistT, w.inertia, dt);
       } else if (w.front) {
         const brakeT = s.brakeFront * brake;
         let dw = (-Fx * w.r) / w.inertia * dt;
@@ -548,6 +587,29 @@ export class SandrailPhysics {
 
     if (this.fourWheelDrive) {
       // 四驱皮卡：前后桥 50/50、左右轮不锁止；轮速已在上方逐轮独立积分。
+      // 液力变矩器与四轮通过高总传动比强耦合。显式积分会在涡轮越过发动机转速时把负向反拖
+      // 扭矩整步放大，随后轮速反号、转速飙升并出现非有限值。这里把本次耦合冲量限制在
+      // “刚好到达同步点”以内：不对发动机断油、不对 4L 限速，也不改后驱沙地车分支。
+      const [FL, FR, RL, RR] = this.wheels;
+      const baseAxleOmega = ((FL._stepBaseOmega + FR._stepBaseOmega) * 0.5
+        + (RL._stepBaseOmega + RR._stepBaseOmega) * 0.5) * 0.5;
+      const baseTurbW = baseAxleOmega * ratio;
+      const engineBase = this.engW + Teng / s.engineInertia * dt;
+      const engineDelta = -Timp / s.engineInertia * dt;
+      const axleDriveDelta = (((driveAllocation.frontWheel / FL.inertia + driveAllocation.frontWheel / FR.inertia) * 0.5
+        + (driveAllocation.rearWheel / RL.inertia + driveAllocation.rearWheel / RR.inertia) * 0.5) * 0.5) * dt;
+      const slipBase = baseTurbW - engineBase;
+      const slipDelta = axleDriveDelta * ratio - engineDelta;
+      const converterScale = slipBase * slipDelta < 0
+        ? Math.max(0, Math.min(1, Math.abs(slipBase / slipDelta)))
+        : 1;
+      this.engW += (Teng - converterScale * Timp) / s.engineInertia * dt;
+      if (this.engW < 300 * Math.PI / 30) this.engW = 300 * Math.PI / 30;
+      for (let i = 0; i < 4; i++) {
+        const w = this.wheels[i];
+        const driveT = (w.front ? driveAllocation.frontWheel : driveAllocation.rearWheel) * converterScale;
+        w.omega = stepWheelOmega(w.omega, driveT, w._stepRoadT, w._stepResistT, w.inertia, dt);
+      }
       this.frontAxleOmega = (this.wheels[0].omega + this.wheels[1].omega) * 0.5;
       this.rearAxleOmega = (this.wheels[2].omega + this.wheels[3].omega) * 0.5;
       this.axleOmega = (this.frontAxleOmega + this.rearAxleOmega) * 0.5;
@@ -704,6 +766,8 @@ export class SandrailPhysics {
       }
     }
     this.acc = 0;
+    this.fault = false; this.faultTime = null;
+    this._checkpoint = null; this._checkpointTime = this.time;
     return true;
   }
 }

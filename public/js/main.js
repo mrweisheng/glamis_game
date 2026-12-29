@@ -61,7 +61,12 @@ async function main() {
   if (settings.car !== 'classic' && !CARS[settings.car]) settings.car = CAR_IDS[0];
   if (CARS[settings.car]) {
     status(fmt('正在加载你的沙地车…'));
-    await ensureCar(settings.car, (f) => status(fmt('正在加载你的沙地车… {pct}%', { pct: Math.round(f * 100) })));
+    const loads = [ensureCar(settings.car, (f) => status(fmt('正在加载你的沙地车… {pct}%', { pct: Math.round(f * 100) })))];
+    // 物理规格不随涂装漂移：即使换了其他模型，也固定使用默认 pro 的已标定规格。
+    if (settings.car !== 'pro') loads.push(ensureCar('pro'));
+    await Promise.all(loads);
+  } else {
+    await ensureCar('pro');
   }
   const availableCars = Object.keys(templates);
   if (!availableCars.length) console.warn('No .glb sandrails found in assets/, using the built-in model');
@@ -73,7 +78,7 @@ async function main() {
   const slots = createVehicleSlots();
   const vehicles = {};
   // 沙地车：出生即可驾驶。涂装只改变外观，本次会话的物理规格固定为出生时那套。
-  const sandrailCar = new SandrailPhysics(terrainData, specFor(settings.car));
+  const sandrailCar = new SandrailPhysics(terrainData, templates.pro?.spec || SANDRAIL_SPEC);
   // face the biggest dune near the spawn bowl
   let bestYaw = 0, bestH = -1e9;
   for (let a = 0; a < 32; a++) {
@@ -104,6 +109,18 @@ async function main() {
   vehicles[VEHICLE_PICKUP] = makeSlot(VEHICLE_PICKUP, pickupCar, 'pickup');
   let car = vehicles[slots.current].car;
   let model = vehicles[slots.current].model;
+  function syncVehicleVisual(id) {
+    const slot = vehicles[id];
+    if (!slot) return;
+    const st = slot.car.getState();
+    slot.model.root.position.copy(slot.car.pos);
+    slot.model.root.quaternion.copy(slot.car.quat);
+    slot.model.update(st.w, slot.car.steerAngle);
+    // 未解锁的皮卡不是玩家可驾驶实体，不能在场景原点或北杆提前露出。
+    slot.model.root.visible = id === VEHICLE_SANDRAIL || (slots.isUnlocked(id) && (id !== VEHICLE_PICKUP || pickupAvailable));
+  }
+  function syncAllVehicleVisuals() { for (const id of [VEHICLE_SANDRAIL, VEHICLE_PICKUP]) syncVehicleVisual(id); }
+  syncAllVehicleVisuals();
   for (const v of Object.values(vehicles)) {
     v.car.autoTrans = settings.autoTrans; v.car.wheelieControl = settings.wheelieControl; v.car.steerAssist = settings.steerAssist;
   }
@@ -115,6 +132,7 @@ async function main() {
     old.live?.dispose();
     slot.model = makePlayerModel(id);
     if (slots.current === VEHICLE_SANDRAIL) { model = slot.model; cameraCtrl.reset(); radarVis(); }
+    syncVehicleVisual(VEHICLE_SANDRAIL);
     setLights(lightsOn);
   }
 
@@ -166,6 +184,9 @@ async function main() {
   // ---------- input ----------
   // 每个动作都可以在暂停菜单（M → 操作与重绑定）里改键（仅键盘与鼠标）
   let binds = null; // menu.bindings, once the menu exists
+  let titleScreen = null;
+  let sessionStarted = false;
+  let physicsFaultNotified = false;
   const ACT = {
     camera: () => setSetting('camMode', (cameraCtrl.modeIndex + 1) % CAM_MODES.length),
     reset: () => flipUpright(),
@@ -198,6 +219,7 @@ async function main() {
   const keyInput = createKeyboardInput({
     settings, getAudio: () => audio,
     getBinds: () => binds,
+    isTitleOpen: () => !!titleScreen?.isOpen(),
     isMenuOpen: () => menu.open,
     isMapOpen: () => mapView.isOpen(),
     closeMap: () => mapView.close(),
@@ -466,6 +488,7 @@ async function main() {
     pens = to.pens || [new TrackPen(), new TrackPen(), new TrackPen(), new TrackPen()];
     to.prevContact = prevContact; to.prevDist = prevDist; to.pens = pens;
     if (to.drive) to.car.applyDriveMode(to.drive.getState().params);
+    syncAllVehicleVisuals();
     cameraCtrl.reset();
     radarVis();
     setLights(lightsOn);
@@ -478,6 +501,8 @@ async function main() {
       return false;
     }
     if (id === VEHICLE_PICKUP && !pickupAvailable) { toast(fmt('车辆加载失败，当前车辆保持不变')); return false; }
+    cancelParking();
+    keyInput.clear();
     nodePulse.finish();          // 切车前先结算进行中的扩散动画，位图不会漏写
     sfx.stopAll();
     slots.switchTo(id);
@@ -497,6 +522,7 @@ async function main() {
     // 只在低风险 / 低速或翻覆时生效，避免用来刷位移。
     const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;
     if (upY > 0.6 && Math.abs(car.speed) * 3.6 > 15) { toast(fmt('先减速到 15 km/h 以下再翻正车辆')); return; }
+    cancelParking();
     car.reset(car.pos.x, car.pos.z, yawOf(car));
     liftPens();
     exploration.markDiscontinuity();   // 翻正不连线
@@ -504,6 +530,7 @@ async function main() {
     toast(fmt('已翻正车辆'));
   }
   function recover() {
+    cancelParking();
     const pose = slots.getStable(slots.current);   // 不会送回北杆：北杆附近不记录稳定位置
     car.reset(pose.x, pose.z, pose.yaw || 0);
     liftPens();
@@ -559,8 +586,13 @@ async function main() {
       if (node.activated) startNodePulse(node.animation);
     } else if (ev.type === MISSION_EVENT.VEHICLE_UNLOCKED) {
       slots.unlock(ev.vehicleId);
-      hud.showBanner({ title: fmt('新车辆已解锁'), body: fmt('四驱越野皮卡已可用。可随时在地图或暂停菜单切换，不必现在换车。'), hint: fmt('按 {key} 关闭', { key: keyLabel('interact') }), seconds: 10 });
-      sfx.play('unlock');
+      syncVehicleVisual(ev.vehicleId);
+      if (ev.vehicleId === VEHICLE_PICKUP && !pickupAvailable) {
+        toast('皮卡资产加载失败，解锁状态已保留；请重新加载后再使用');
+      } else {
+        hud.showBanner({ title: fmt('新车辆已解锁'), body: fmt('四驱越野皮卡已可用。可随时在地图或暂停菜单切换，不必现在换车。'), hint: fmt('按 {key} 关闭', { key: keyLabel('interact') }), seconds: 10 });
+        sfx.play('unlock');
+      }
     } else if (ev.type === MISSION_EVENT.BATCH_UNLOCKED) {
       toast(fmt('新的主线任务已开放'));
     } else if (ev.type === MISSION_EVENT.DISCOVERED && m) {
@@ -596,6 +628,13 @@ async function main() {
       }
     },
   });
+  // 停车过程中的机械动作不能跨切车、读档、翻正或脱困延续到另一辆车。
+  function cancelParking() {
+    if (parking.getState().state === PARKING_STATE.IN_PROGRESS) parking.cancel();
+    parkingTargetId = null;
+    parking.setTarget(null);
+    sfx.stop('parking.loop');
+  }
   function updateParkingTarget() {
     let best = null, bestD = 80;
     for (const m of MISSION_DATA) {
@@ -625,16 +664,52 @@ async function main() {
   });
 
   // ---- 存档 ----
+  let saveErrorShownAt = -Infinity;
   const persistence = createPersistence({
     storage: localStorage, slots, vehicles, missions, exploration, settings, sfx, nodePulse,
     activateVehicle, yawOf,
     getPlayTimeSec: () => playTimeSec,
     setPlayTimeSec: (v) => { playTimeSec = v; },
-    onError: (e) => console.warn('自动保存失败', e),
+    onGameplaySettings: (gameplay) => {
+      const skin = gameplay?.skin;
+      if (typeof skin === 'string' && CARS[skin] && skin !== settings.car) setSetting('car', skin);
+    },
+    onError: (e) => {
+      console.warn('自动保存失败', e);
+      const now = performance.now();
+      if (now - saveErrorShownAt > 5000) {
+        saveErrorShownAt = now;
+        toast('保存失败，当前进度只在内存中，请检查浏览器存储后重试');
+      }
+    },
   });
   const saveManager = persistence.saveManager;
+  function ensureCurrentVehicleAvailable() {
+    if (slots.current === VEHICLE_PICKUP && !pickupAvailable) {
+      const switched = slots.switchTo(VEHICLE_SANDRAIL);
+      if (switched.ok) activateVehicle(VEHICLE_SANDRAIL);
+      toast('皮卡资源加载失败，已临时使用沙地车；解锁状态与进度仍保留');
+    }
+  }
   const autoSaver = persistence.autoSaver;
-  function saveNow() { persistence.saveNow(); }
+  function saveNow() { if (sessionStarted) persistence.saveNow(); }
+  // 新建或重置时先冻结旧运行时并停掉自动保存，避免 pagehide 把旧世界写进刚清空的新槽。
+  function reloadFreshSlot(slot) {
+    const wasStarted = sessionStarted;
+    const canResume = persistence.autosaveEnabled;
+    sessionStarted = false;
+    persistence.pauseAutosave();
+    const res = saveManager.deleteSlot(slot);
+    if (!res.ok) {
+      sessionStarted = wasStarted;
+      if (canResume) persistence.resumeAutosave();
+      toast('存档操作失败，请检查浏览器存储空间后重试');
+      return false;
+    }
+    persistence.setActiveSlot(slot);
+    location.reload();
+    return true;
+  }
 
   // ---- 全屏地图 ----
   const mapView = new MapView({
@@ -659,12 +734,12 @@ async function main() {
       }),
       onTrack: (id) => { missions.track(id); saveNow(); },
       onSwitchVehicle: (id) => { switchVehicle(id); },
-      onClose: () => { keys.clear(); },
+      onClose: () => { keyInput.clear(); },
     }),
   });
   function toggleMap(force) {
     const open = mapView.toggle(force);
-    if (open) { menu.toggle(false); keys.clear(); }
+    if (open) { menu.toggle(false); keyInput.clear(); }
     return open;
   }
 
@@ -673,7 +748,7 @@ async function main() {
     onSound: (kind) => sfx.play('ui.' + kind),
     openMap: () => toggleMap(true),
     recover,
-    quitToTitle: () => { saveNow(); menu.toggle(false); mapView.close(); keys.clear(); titleScreen.show(); },
+    quitToTitle: () => { cancelParking(); saveNow(); persistence.autoSaver.stop(); sessionStarted = false; menu.toggle(false); mapView.close(); keyInput.clear(); titleScreen.show(); },
     getMissions: () => visibleMissions(),
     trackMission: (id) => { missions.track(id); saveNow(); },
     untrackMission: () => { missions.untrack(); saveNow(); },
@@ -691,19 +766,23 @@ async function main() {
     switchVehicle,
     getSaveSlots: () => saveManager.listSlots(),
     getActiveSlot: () => persistence.activeSlot,
-    newGame: (slot) => { persistence.setActiveSlot(slot); saveManager.deleteSlot(slot); location.reload(); },
+    newGame: (slot) => { reloadFreshSlot(slot); },
     loadSlot: (slot) => {
       const res = saveManager.load(slot);
       if (!res.ok) { toast(T(res.reason === SAVE_REASONS.INCOMPATIBLE ? 'save.incompatible' : 'save.corrupt')); return; }
+      cancelParking();
+      keyInput.clear();
       persistence.setActiveSlot(slot);
       persistence.applySnapshot(res.save);
+      ensureCurrentVehicleAvailable();
+      sessionStarted = true;
       persistence.resumeAutosave();
       menu.toggle(false);
       toast(T(res.migratedFrom ? 'save.migrated' : 'save.saved'));
     },
     resetSlot: (slot) => {
+      if (slot === persistence.activeSlot) { cancelParking(); keyInput.clear(); reloadFreshSlot(slot); return; }
       saveManager.deleteSlot(slot);
-      if (slot === persistence.activeSlot) persistence.pauseAutosave();
     },
     getHelpRows: () => KEY_HELP.map(([ids, dk]) => [(Array.isArray(ids) ? ids.map(keyLabel).join(' · ') : keyLabel(ids)), T(dk)]),
   };
@@ -713,6 +792,7 @@ async function main() {
   const initialSave = saveManager.load(persistence.activeSlot);
   if (initialSave.ok) {
     persistence.applySnapshot(initialSave.save);
+    ensureCurrentVehicleAvailable();
     if (initialSave.migratedFrom) toast(fmt('存档版本较旧，已按兼容方式读取；若状态异常请新建游戏'));
   } else if (!initialSave.empty) {
     persistence.pauseAutosave();
@@ -724,8 +804,7 @@ async function main() {
     if (firstMain) missions.track(firstMain);
   }
   worldProps.sync();
-  persistence.startAutosave();
-  const titleScreen = createTitleScreen({
+  titleScreen = createTitleScreen({
     root: $('title'),
     getSummary: () => {
       const s = saveManager.listSlots().find((x) => x.slot === persistence.activeSlot);
@@ -741,14 +820,18 @@ async function main() {
       return fmt('存档 {n} · {reason}', { n: s.slot, reason: s.reason === 'save.incompatible' ? fmt('版本较新') : fmt('无法读取') });
     },
     onSound: (kind) => sfx.play('ui.' + kind),
-    onContinue: () => { audio.start(); keys.clear(); },
-    onSaves: () => { audio.start(); keys.clear(); menu.openPage('saves'); },
+    onContinue: () => { audio.start(); keyInput.clear(); },
+    onSaves: () => { audio.start(); keyInput.clear(); menu.openPage('saves'); },
   });
   titleScreen.show();
   addEventListener('pagehide', () => saveNow());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
-
-  const worldPaused = () => titleScreen.isOpen() || menu.open || mapView.isOpen();
+  let lastT = performance.now();
+  document.addEventListener('visibilitychange', () => {
+    lastT = performance.now();
+    if (document.hidden) saveNow();
+  });
+  // 标题、菜单、地图、窗口失焦与后台标签都是独立的暂停原因，解除其一不得吞掉其余。
+  const worldPaused = () => titleScreen.isOpen() || menu.open || mapView.isOpen() || !document.hasFocus() || document.hidden;
 
   // ---- 每帧系统更新 ----
   function updateSystems(dt) {
@@ -780,7 +863,8 @@ async function main() {
     if (discovered.length) { for (const ev of discovered) handleMissionEvent(ev); saveNow(); }
     // 停车交互
     updateParkingTarget();
-    parking.update({ x: car.pos.x, z: car.pos.z, speedKmh: Math.abs(car.speed) * 3.6, dt, nowMs: performance.now(), trigger: input.interactTrigger });
+    // 只传模拟时间增量：地图/暂停/失焦期间不调用本函数，恢复后从剩余进度继续，不按墙钟补算。
+    parking.update({ x: car.pos.x, z: car.pos.z, speedKmh: Math.abs(car.speed) * 3.6, dt, trigger: input.interactTrigger });
     // 最近稳定位置：只记录可行驶状态，且北杆附近不记录
     stableT += dt;
     if (stableT >= 1) {
@@ -798,7 +882,6 @@ async function main() {
   status(fmt('准备就绪'));
   $('loading').classList.add('done');
   setTimeout(() => $('loading').remove(), 1200);
-  let lastT = performance.now();
   const tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3();
   const upW = new THREE.Vector3();
   const _carsXZ = []; let expireT = 0; const _lightList = [];
@@ -810,12 +893,24 @@ async function main() {
     lastT = nowT;
     // 菜单或全屏地图打开时暂停世界（物理、任务、探索、世界变化都停），只继续渲染与 HUD。
     const paused = worldPaused();
+    // 自动保存只在玩家真正离开标题并进入可操作世界后才启动；标题停留不会创建空档。
+    if (!paused && !sessionStarted) { sessionStarted = true; persistence.startAutosave(); }
     // 暂停时静音引擎与环境循环声，只保留界面提示音。
     audio.setPaused(paused); for (const v of otherVoices) v.setPaused(paused); sfx.setPaused(paused);
     if (!paused) {
     keyInput.read(dt);
     car.update(dt);
-    updateSystems(dt);
+    if (car.fault) {
+      if (!physicsFaultNotified) {
+        physicsFaultNotified = true;
+        keyInput.clear();
+        sfx.stopAll();
+        toast('车辆状态异常，已停止当前车辆更新；请按脱困键回到最近稳定位置');
+      }
+    } else {
+      physicsFaultNotified = false;
+      updateSystems(dt);
+    }
     // rolled over or stuck on its side: put it back on its wheels after a moment
     {
       const upY = _upChk.set(0, 1, 0).applyQuaternion(car.quat).y;

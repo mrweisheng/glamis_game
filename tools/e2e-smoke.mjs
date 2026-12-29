@@ -110,6 +110,11 @@ async function main() {
     paused: window.__game.paused,
   })`));
   if (!title.open || !title.overlay || !title.paused) fail('标题页未正常显示/暂停: ' + JSON.stringify(title));
+  // 标题页 Tab 只移动焦点，不能把地图打开或把按键透给驾驶。
+  ab(['press', 'Tab']);
+  await sleep(120);
+  const titleTab = JSON.parse(evalJs(`JSON.stringify({ open: window.__game.titleScreen.isOpen(), map: window.__game.mapView.isOpen(), active: document.activeElement?.id || '' })`));
+  if (!titleTab.open || titleTab.map) fail('标题页 Tab 输入隔离失败: ' + JSON.stringify(titleTab));
   ab(['press', 'Enter']);
   await sleep(350);
   const entered = evalJs(`!window.__game.titleScreen.isOpen() && !document.getElementById('title').classList.contains('open') && !window.__game.paused`);
@@ -150,6 +155,8 @@ async function main() {
     hasRelief: !!window.__game.mapView._relief,
   })`));
   if (!map.open || !map.paused || !map.hasRelief) fail('地图打开/暂停/浮雕异常: ' + JSON.stringify(map));
+  const mapTime = JSON.parse(evalJs(`(() => { const g = window.__game; const before = g.settings.tod; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true })); return JSON.stringify({ before, after: g.settings.tod }); })()`));
+  if (mapTime.before !== mapTime.after) fail('地图打开时未处理的 T 键不应透给驾驶动作: ' + JSON.stringify(mapTime));
   ab(['press', 'Escape']);
   await sleep(150);
 
@@ -169,14 +176,23 @@ async function main() {
   })()`));
   if (m01.status !== 'completed' || m01.errors.length) fail('M01 现场交互未完成: ' + JSON.stringify(m01));
 
+  const lockedPickup = JSON.parse(evalJs(`JSON.stringify({ unlocked: window.__game.slots.isUnlocked('pickup'), visible: window.__game.vehicles.pickup.model.root.visible })`));
+  if (lockedPickup.unlocked || lockedPickup.visible) fail('未解锁皮卡不应显示为可驾驶实体: ' + JSON.stringify(lockedPickup));
+
   // 解锁皮卡 → 切车 → 座舱（此前的 P0：皮卡 eye 数组导致相机 NaN 与主循环中断）→ 驾驶 → 4L
   const switched = JSON.parse(evalJs(`(() => {
     window.__game.completeMission('M03');
     const ok = window.__game.switchVehicle('pickup');
     window.__game.setCam(2);
-    return JSON.stringify({ ok, current: window.__game.slots.current, unlocked: window.__game.slots.isUnlocked('pickup') });
+    const slot = window.__game.vehicles.pickup;
+    return JSON.stringify({
+      ok, current: window.__game.slots.current, unlocked: window.__game.slots.isUnlocked('pickup'),
+      visible: slot.model.root.visible,
+      synced: slot.model.root.position.distanceTo(slot.car.pos) < 0.05,
+    });
   })()`));
   if (!switched.ok || switched.current !== 'pickup' || !switched.unlocked) fail('北杆解锁/切车失败: ' + JSON.stringify(switched));
+  if (!switched.visible || !switched.synced) fail('皮卡解锁后模型未同步到物理位置: ' + JSON.stringify(switched));
   await sleep(700);
   const cockpit = JSON.parse(evalJs(`JSON.stringify({
     cam: window.__game.camera.position.toArray().map(v => Number.isFinite(v)),

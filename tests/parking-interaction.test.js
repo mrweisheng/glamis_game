@@ -22,6 +22,22 @@ test('停车交互：远距、过快、可用三种状态按阈值准确切换',
   assert.equal(s.state, PARKING_STATE.READY);
 });
 
+test('停车交互：只按模拟 dt 累计，暂停不补算墙钟，恢复后走完剩余时长', () => {
+  const c = createParkingInteractionController();
+  c.setTarget(target());
+  let s = c.update({ x: 650, z: -1250, speedKmh: 0, dt: 0.016, trigger: true });
+  assert.equal(s.state, PARKING_STATE.IN_PROGRESS);
+  s = c.update({ x: 650, z: -1250, speedKmh: 0, dt: 0.45 });
+  assert.ok(Math.abs(s.progress - 0.3) < 0.02, `20% 进度基准: ${s.progress}`);
+  // 暂停期间主循环不调用 update，进度必须冻结；恢复后只补模拟时间，不补墙钟。
+  s = c.update({ x: 650, z: -1250, speedKmh: 0, dt: 0.3 });
+  assert.ok(Math.abs(s.progress - 0.5) < 0.02, `恢复后应从 30% 继续: ${s.progress}`);
+  s = c.update({ x: 650, z: -1250, speedKmh: 0, dt: 0.74 });
+  assert.equal(s.state, PARKING_STATE.IN_PROGRESS);
+  s = c.update({ x: 650, z: -1250, speedKmh: 0, dt: 0.02 });
+  assert.equal(s.state, PARKING_STATE.COMPLETED);
+});
+
 test('停车交互：按一次立即反馈，松开按键也继续并在配置时长内完成', () => {
   const events = [];
   const c = createParkingInteractionController({ onEvent: (e) => events.push(e) });

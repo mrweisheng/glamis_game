@@ -194,6 +194,8 @@ export class MissionSystem {
 
   load(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') return this;
+    // 热加载先在干净状态上重建，缺少字段的旧档/空快照不能继承上一槽的任务与解锁。
+    this.initialize();
     if (snapshot.status && typeof snapshot.status === 'object') {
       for (const m of MISSION_DATA) {
         const s = snapshot.status[m.id];

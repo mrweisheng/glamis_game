@@ -144,6 +144,8 @@ export class VehicleSlots {
 
   load(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') return this;
+    // 完整重置后再读入，避免不完整快照把上一槽的解锁与位置残留下来。
+    this.reset();
     if (Array.isArray(snapshot.unlocked)) {
       this.unlocked = new Set([VEHICLE_SANDRAIL, ...snapshot.unlocked.filter((id) => VEHICLE_IDS.includes(id))]);
     }

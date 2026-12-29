@@ -197,6 +197,12 @@ export class ExplorationMap {
 
   load(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') return this;
+    // 先清空旧世界，再按快照重建；不完整快照不得保留上一槽的探索与节点。
+    this.bitmap = new Uint8Array(GRID_N * GRID_N);
+    this.activeNodes = {};
+    this.nodeHistory = {};
+    this.lastSample = null;
+    this.discontinuity = true;
     if (snapshot.worldSize && snapshot.worldSize !== EXPLORATION.worldSize) return this;
     if (snapshot.cellSize && snapshot.cellSize !== CELL) return this;
     let bytes = null;

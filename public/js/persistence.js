@@ -1,9 +1,9 @@
 // 3 槽本地存档：快照构建、读档恢复与定时自动保存。
 // 所有数据保存在浏览器 localStorage，不依赖服务端。
-import { createSaveManager, createAutoSaver } from './save-game.js';
+import { createSaveManager, createAutoSaver, SAVE_VERSION } from './save-game.js';
 import { VEHICLE_SANDRAIL, VEHICLE_PICKUP } from './vehicle-slots.js';
 
-export function createPersistence({ storage, slots, vehicles, missions, exploration, settings, sfx, nodePulse, activateVehicle, yawOf, getPlayTimeSec, setPlayTimeSec, onError }) {
+export function createPersistence({ storage, slots, vehicles, missions, exploration, settings, sfx, nodePulse, activateVehicle, yawOf, getPlayTimeSec, setPlayTimeSec, onError, onGameplaySettings }) {
   const ACTIVE_SLOT_KEY = 'glamis-active-slot';
   const saveManager = createSaveManager(storage);
   const readActiveSlot = () => {
@@ -26,7 +26,7 @@ export function createPersistence({ storage, slots, vehicles, missions, explorat
   function buildSnapshot() {
     const s = slots.serialize();
     return {
-      version: 1,
+      version: SAVE_VERSION,
       savedAt: Date.now(),
       playTimeSec: getPlayTimeSec(),
       missions: missions.serialize(),
@@ -75,6 +75,7 @@ export function createPersistence({ storage, slots, vehicles, missions, explorat
       if (v.drive && slots.getDriveMode(id)) v.drive.load({ vehicleId: VEHICLE_PICKUP, mode: slots.getDriveMode(id) });
     }
     setPlayTimeSec(snapshot.playTimeSec || 0);
+    onGameplaySettings?.(snapshot.settings?.gameplay);
     activateVehicle(slots.current);
     exploration.markDiscontinuity();   // 读档后轨迹从断点重新开始
   }
