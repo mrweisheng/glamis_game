@@ -978,6 +978,14 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight);
     post.setSize(innerWidth, innerHeight);
   });
+  // 渲染上下文丢失保护：浏览器/显卡驱动异常时停止声音并等待恢复，避免屏幕黑掉但引擎声继续响。
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    audio.setPaused(true); for (const v of otherVoices) v.setPaused(true); sfx.setPaused(true);
+    const el = $('toast');
+    if (el) { el.textContent = fmt('画面渲染中断，正在等待显卡恢复…'); el.style.opacity = 1; }
+  }, false);
+  renderer.domElement.addEventListener('webglcontextrestored', () => { location.reload(); }, false);
   // test hooks
   window.__game = {
     teleport,                                   // 仅 ?debug 下可用；正常玩法没有传送入口

@@ -8,7 +8,7 @@ import { fmt } from './text.js';
 const KEY = 'glamis-settings-v1';
 
 export const DEFAULTS = {
-  quality: 'ultra', renderer: 'webgl', renderScale: 1, shadows: 'ultra', particles: 1,
+  quality: 'high', renderer: 'webgl', renderScale: 1, shadows: 'high', particles: 1,
   weather: 'clear', tod: 16.8, night: false, wind: 1,
   autoTrans: true, wheelieControl: true, steerAssist: true, steerSens: 1, volume: 0.8, camMode: 0, cockpitFov: 78, radarCockpit: 'hud', liveMirrors: true, driverArms: false, invertLook: false,
   car: 'pro',
@@ -24,6 +24,9 @@ export function loadSettings() {
   try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { s = {}; }
   // 旧版本遗留的多语言 / 联机字段：本项目只做单人离线中文，读取时直接丢弃。
   delete s.lang; delete s.sandboxOnline;
+  // 旧默认值是面向 RTX 5090 的极高画质，8GB 级笔记本显卡长时间游玩可能压垮桌面合成器导致黑屏：
+  // 一次性迁移到“高”（需要极高可在设置里手动再选）。
+  if (s.qualityV !== 1) { if (!s.quality || s.quality === 'ultra') s.quality = 'high'; if (!s.shadows || s.shadows === 'ultra') s.shadows = 'high'; s.qualityV = 1; }
   // 帮助面板默认收起一次：新手看到的是紧凑提示，需要时再按 F1 展开，避免首屏被大面板遮住。
   if (s.helpV !== 1) { s.showHelp = false; s.helpV = 1; }
   // the photo sand texture went from a test patch to the whole map
@@ -63,7 +66,7 @@ const CONTROLS_ITEMS = [
 // ---------- 画面 / 音频 / 可选沙盒 ----------
 const SETTINGS_PAGE_ITEMS = [
   { type: 'section', label: '画面' },
-  { key: 'quality', label: '画质预设', type: 'choice', options: [['ultra', '极高（RTX 5090）'], ['high', '高'], ['low', '低']], hint: '地形细节和车辙分辨率。切换后会重新加载游戏。', reload: true },
+  { key: 'quality', label: '画质预设', type: 'choice', options: [['ultra', '极高（仅 RTX 5090 级）'], ['high', '高'], ['low', '低']], hint: '默认“高”。极高预设对显存和 GPU 要求很高，RTX 4060 等笔记本显卡建议保持“高”或“低”，否则可能引起显卡驱动或桌面黑屏。切换后会重新加载游戏。', reload: true },
   { key: 'renderer', label: '渲染器', type: 'choice', options: [['webgl', 'WebGL 2'], ['webgpu', 'WebGPU（实验性）']], hint: 'WebGPU 需要较新的 Chrome 或 Edge；不可用时会自动回退到 WebGL 2。切换后会重新加载游戏。', reload: true },
   { key: 'renderScale', label: '渲染分辨率', type: 'range', min: 0.5, max: 2, step: 0.25, fmt: v => Math.round(v * 100) + '%', hint: '高于 100% 时启用超采样，画面更锐利。' },
   { key: 'shadows', label: '阴影', type: 'choice', options: [['off', '关闭'], ['low', '低'], ['high', '高'], ['ultra', '极高']] },
