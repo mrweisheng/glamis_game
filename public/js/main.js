@@ -39,6 +39,7 @@ import { MapView } from './map-view.js';
 import { stepRouteProgress, ROUTE_EVENT, ROUTE_REASON } from './route-progress.js';
 import { groundSpeedKmh, isVehicleGrounded, groundedWheelCount, evaluateStableMotion, evaluateStableTerrain, advanceStableHold } from './speed.js';
 import { landmarkInSight, createSightingTracker } from './discovery.js';
+import { loadWorldAssets } from './world-assets.js';
 
 const params = new URLSearchParams(location.search);
 const settings = loadSettings();
@@ -56,6 +57,9 @@ async function main() {
   const { renderer, gpu, gpuName, scene, camera, post, light, sky, su, nightSky, sun, hemi, sunDir, SUN_I, terrainData,
     terrain, particles, deform, deformFar, deforms, tlog, ruts, weather, setSun, applyPost, applySandTex, applyShadows, resize: resizeViewport, setRenderScale: setRenderScaleRequest } = env;
   resizeViewport();
+  // 世界建筑与设施模型（assets/world/*.glb）与地形并行加载完成后再搭建地标、任务现场与车棚。
+  status(fmt('正在加载现场建筑与设施模型…'));
+  await loadWorldAssets();
   // 暂停时冻结静态 3D：只有视口、画面设置或车辆/镜头变化才标脏重绘一帧，菜单与滑块仍响应。
   let viewDirty = true;
   addEventListener('resize', () => { resizeViewport(); viewDirty = true; });

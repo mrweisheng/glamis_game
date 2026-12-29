@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLACES, placeXZ } from './places.js';
 import { MISSION_DATA } from './mission-data.js';
 import { SURFACE_ZONES, createWorldSurfaceMap } from './world-zones.js';
+import { instantiateWorldAsset, applyCanvasMap } from './world-assets.js';
 
 const FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
 const UP = new THREE.Vector3(0, 1, 0);
@@ -471,36 +472,42 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   }
 
   function addCabin(g) {
-    // Glamis Flats 道班房/仓库：低矮平顶、旧门板与两扇窗
-    const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
-    box(7.2, 2.7, 4.2, mats.concrete, 0, 1.35, 0);
-    box(7.8, 0.22, 4.8, mats.weathered, 0, 2.82, 0);
-    box(7.6, 0.18, 4.5, mats.darkWood, 0, 0.1, 0);
-    box(1.2, 2.05, 0.1, mats.darkWood, -1.7, 1.05, 2.12);
-    box(0.95, 0.85, 0.08, mats.darkSteel, 1.3, 1.5, 2.12);
-    box(0.38, 1.7, 0.08, mats.darkWood, 0.35, 0.9, 2.12);
-    // 屋顶通风机与外墙水罐
-    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.45, 8), mats.rust);
-    vent.position.set(2.1, 3.1, -0.8); g.add(vent);
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.4, 12), mats.steel);
-    tank.rotation.z = Math.PI / 2; tank.position.set(-5.2, 0.85, -0.6); tank.castShadow = true; g.add(tank);
-    for (const sx of [-4.2, -6.2]) box(0.16, 0.8, 1.6, mats.darkWood, sx, 0.4, -0.6);
+    // Glamis Flats 道班房/维护站：Blender 建模的坡屋顶站房（含外置水箱、谷仓门、铁窗与屋顶通风器）
+    const inst = instantiateWorldAsset('cabin');
+    if (!inst) {
+      // 模型未加载时的最简兜底体块
+      const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+      box(7.2, 2.7, 4.2, mats.concrete, 0, 1.35, 0);
+      box(7.8, 0.22, 4.8, mats.weathered, 0, 2.82, 0);
+      return;
+    }
+    inst.root.userData.keep = true; // 已是合并网格，跳过 mergeStatic 二次拆分
+    g.add(inst.root);
   }
 
   function addArch(g, title) {
-    const wood = mats.wood;
-    for (const sx of [-3.7, 3.7]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.34, 6.2, 0.34), wood);
-      p.position.set(sx, 3.1, 0); p.castShadow = true; g.add(p);
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 0.16), mats.darkWood);
-      brace.position.set(sx * 0.9, 1.0, 0); brace.rotation.z = sx > 0 ? 0.5 : -0.5; g.add(brace);
+    // Competition Hill 发车拱门：Blender 建模木柱钢桁架，双面横幅贴标题画布
+    const inst = instantiateWorldAsset('compArch', { isolate: ['BannerFace'] });
+    if (!inst) {
+      const wood = mats.wood;
+      for (const sx of [-3.7, 3.7]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.34, 6.2, 0.34), wood);
+        p.position.set(sx, 3.1, 0); p.castShadow = true; g.add(p);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.34, 0.34), wood);
+      beam.position.y = 6.15; beam.castShadow = true; g.add(beam);
+      const tex = makeBoardTexture(title, '#ffe2b0', '#a83d12', '#fff3d6');
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, emissive: 0x241008, emissiveIntensity: 0.25 });
+      const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.12, 0.06), [mats.darkWood, mats.darkWood, mats.darkWood, mats.darkWood, mat, mat]);
+      banner.position.y = 5.3; banner.castShadow = true; g.add(banner);
+      return;
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.34, 0.34), wood);
-    beam.position.y = 6.15; beam.castShadow = true; g.add(beam);
+    inst.root.userData.keep = true;
     const tex = makeBoardTexture(title, '#ffe2b0', '#a83d12', '#fff3d6');
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, emissive: 0x241008, emissiveIntensity: 0.25 });
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.12, 0.06), [mats.darkWood, mats.darkWood, mats.darkWood, mats.darkWood, mat, mat]);
-    banner.position.y = 5.3; banner.castShadow = true; g.add(banner);
+    for (const m of Object.values(inst.materials)) {
+      if (m.name === 'BannerFace') applyCanvasMap(m, tex, { roughness: 0.85, metalness: 0.02 });
+    }
+    g.add(inst.root);
   }
 
   function addCairn(g, x, z, scale = 1) {

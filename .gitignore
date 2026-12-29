@@ -33,3 +33,6 @@ desktop.ini
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Blender 世界资产预览（由 blender/world_props/build.py 重新生成）
+docs/previews/world/

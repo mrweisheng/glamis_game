@@ -1,0 +1,158 @@
+// 世界建筑与设施的 Blender 模型（assets/world/*.glb）：统一预加载、实例克隆与动态材质处理。
+// 模型由 blender/world_props/build.py 生成：静态结构已按材质合并为一个网格，交互机构是独立节点
+// （FlipPanel / RoofFlag / Wheel / GaugeNeedle / Reflector / Lever / Indicator / Cabinet 等），
+// 灯罩与牌面材质按名称暴露给任务逻辑改色或贴画布贴图。
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+export const WORLD_ASSET_FILES = {
+  m01Shelter: 'assets/world/m01_shelter.glb',
+  m02Pump: 'assets/world/m02_pump.glb',
+  northPole: 'assets/world/north_pole.glb',
+  carport: 'assets/world/pickup_carport.glb',
+  servicePole: 'assets/world/service_pole.glb',
+  siteNormal: 'assets/world/site_normal.glb',
+  siteFacility: 'assets/world/site_facility.glb',
+  brakeBoard: 'assets/world/brake_board.glb',
+  cabin: 'assets/world/glamis_cabin.glb',
+  compArch: 'assets/world/comp_arch.glb',
+};
+
+let loadPromise = null;
+const templates = {};
+const failed = new Set();
+
+function prepareScene(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      // 世界模型不参与车辆那套每车材质调校，只把贴图各向异性提到 4，斜看屋面/墙面更稳。
+      if (m.map) m.map.anisotropy = Math.max(m.map.anisotropy || 1, 4);
+    }
+  });
+  scene.updateMatrixWorld(true);
+  return scene;
+}
+
+export function loadWorldAssets() {
+  if (loadPromise) return loadPromise;
+  const loader = new GLTFLoader();
+  const entries = Object.entries(WORLD_ASSET_FILES);
+  loadPromise = Promise.all(entries.map(async ([key, url]) => {
+    try {
+      const gltf = await loader.loadAsync(url);
+      templates[key] = prepareScene(gltf.scene);
+    } catch (e) {
+      failed.add(key);
+      console.warn(`[world-assets] 模型加载失败 ${key} (${url})：`, e?.message || e);
+    }
+  })).then(() => ({ loaded: Object.keys(templates), failed: [...failed] }));
+  return loadPromise;
+}
+
+/** 是否已加载某资产（供调用方决定是否走兜底几何）。 */
+export function hasWorldAsset(key) {
+  return !!templates[key];
+}
+
+/**
+ * 克隆一份资产实例。
+ * isolate：需要按实例独立克隆的材质名（灯罩按现场状态变色、牌面各自贴画布贴图时使用）。
+ * 返回 { root, materials }；未加载成功时返回 null。
+ */
+export function instantiateWorldAsset(key, { isolate = [] } = {}) {
+  const tpl = templates[key];
+  if (!tpl) return null;
+  const root = tpl.clone(true);
+  const isolateSet = new Set(isolate);
+  const cloned = new Map();
+  const materials = {};
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const src = Array.isArray(o.material) ? o.material : [o.material];
+    const out = src.map((m) => {
+      if (!m) return m;
+      if (m.name && !materials[m.name]) materials[m.name] = m;
+      if (isolateSet.has(m.name)) {
+        if (!cloned.has(m.name)) {
+          const c = m.clone();
+          c.name = m.name;
+          cloned.set(m.name, c);
+        }
+        const cm = cloned.get(m.name);
+        materials[m.name] = cm;
+        return cm;
+      }
+      return m;
+    });
+    o.material = Array.isArray(o.material) ? out : out[0];
+  });
+  return { root, materials };
+}
+
+/** 把画布贴图贴到牌面/表盘材质上（覆盖原有做旧底色，保留 PBR 金属度/粗糙度可调）。 */
+export function applyCanvasMap(mat, tex, { roughness, metalness } = {}) {
+  if (!mat) return;
+  // glTF 的 UV 已在 Blender 导出时翻转过 V；运行时贴 CanvasTexture 需要关闭 flipY 才与模型 UV 对齐
+  if (tex.flipY !== false) { tex.flipY = false; tex.needsUpdate = true; }
+  mat.map = tex;
+  mat.color.setHex(0xffffff);
+  if (Number.isFinite(roughness)) mat.roughness = roughness;
+  if (Number.isFinite(metalness)) mat.metalness = metalness;
+  if (mat.emissive) mat.emissive.setHex(0x000000);
+  mat.needsUpdate = true;
+}
+
+/** 设置灯具材质颜色与自发光：glow=0 表示熄灭，数值越大越亮（供 bloom 拾取）。 */
+export function setLampColor(mat, hex, glow = 0) {
+  if (!mat) return;
+  mat.color.setHex(hex);
+  if (mat.emissive) {
+    mat.emissive.setHex(hex);
+    mat.emissiveIntensity = glow;
+  }
+}
+
+/** 把一个节点的灯罩材质替换为共享材质（北杆车棚与检修线共用同一盏“通电”灯罩）。 */
+export function adoptLampMaterial(root, materialName, target) {
+  if (!root || !target) return;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const mapped = mats.map((m) => (m && m.name === materialName ? target : m));
+    if (Array.isArray(o.material)) o.material = mapped;
+    else o.material = mapped[0];
+  });
+}
+
+/** 克隆并替换指定名称的材质，返回新材质数组（用于同一资产有多个实例且各自贴图/变色）。 */
+export function isolateNamedMaterials(root, names) {
+  const set = new Set(names);
+  const out = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const mapped = mats.map((m) => {
+      if (m && set.has(m.name)) {
+        const c = m.clone();
+        c.name = m.name;
+        out.push(c);
+        return c;
+      }
+      return m;
+    });
+    o.material = Array.isArray(o.material) ? mapped : mapped[0];
+  });
+  return out;
+}
+
+/** 供界面状态判断的加载统计（调试/测试用）。 */
+export function worldAssetStats() {
+  return { loaded: Object.keys(templates), failed: [...failed] };
+}
+
+export { THREE };

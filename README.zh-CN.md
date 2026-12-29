@@ -87,7 +87,9 @@ node server.js 8080
 | `public/` | 游戏本体：`index.html`、`js/`、`vendor/`（three.js r186） |
 | `public/data/` | 格拉米斯高程数据（`height_fine.u16`、`height_coarse.u16`、`terrain.json`） |
 | `assets/` | 车辆模型（`.glb` + `physics.json`）、车手手臂、引擎录音、沙地贴图 |
+| `assets/world/` | 任务三站、整车间棚、通用现场站、道班房与发车拱门的 Blender 模型（`.glb`） |
 | `blender/offroad_pickup/` | 原创皮卡 Blender 源脚本与构建文件 |
+| `blender/world_props/` | 世界建筑与设施 Blender 源脚本（含公共建模库、资源脚本与预览渲染） |
 | `docs/` | 设计案、关卡卡、UI、视觉/音频方向包、Gate 与内审记录 |
 | `tests/` | Node 自动化测试（`npm test`） |
 | `tools/` | 无头物理测试脚本与浏览器 E2E smoke（`e2e-smoke.mjs`） |
@@ -103,8 +105,9 @@ node server.js 8080
 - `debug-teleport.js`：`?debug` 调试传送。
 - `hud-controller.js`：任务/四驱/停车交互 HUD、速度转速、雷达与提示消息。
 - `persistence.js`：3 槽快照、读档恢复与自动保存。
-- `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化。
-- `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群。
+- `world-assets.js`：世界建筑与设施 GLB 预加载、实例克隆、牌面画布贴图与灯具材质控制。
+- `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化（机构节点驱动三站 GLB 模型）。
+- `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群（道班房与发车拱门使用 GLB 模型）。
 - `visual-zones.js`：把五种地表面域烘焙成地形视觉遮罩。
 - `track-log.js`：本地车辙记录与 IndexedDB 48 小时持久化。
 - `text.js`：简体中文文本表与 `fmt` / `T` 工具，无英文回退或语言切换。
