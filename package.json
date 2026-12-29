@@ -10,7 +10,8 @@
     "smoke": "node tools/e2e-smoke.mjs",
     "regression": "node tools/drive-regression.mjs",
     "scan": "node tools/landing-scan.mjs",
-    "perf": "node tools/perf-route.mjs"
+    "perf": "node tools/perf-route.mjs",
+    "journey": "node tools/e2e-journey.mjs"
   },
   "keywords": [],
   "author": "",
