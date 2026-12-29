@@ -2,9 +2,9 @@
 // 只读写 DOM 与雷达画布，状态由主程序传入，不写死键位字母。
 import * as THREE from 'three';
 import { fmt } from './text.js';
-import { DRIVE_MODE } from './drive-mode.js';
 import { PARKING_STATE, PARKING_REASON } from './parking-interaction.js';
 import { groundSpeedKmh } from './speed.js';
+import { tachometerState } from './hud-ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -38,9 +38,7 @@ export function createHudController({ hud, radar, settings, missions, parking, v
       hud.setDriveMode({
         mode: st.mode,
         canToggle: st.canToggle,
-        hint: st.canToggle
-          ? `${keyLabel('driveMode')} · ${T(st.mode === DRIVE_MODE.LOW ? 'drive.hint4L' : 'drive.hint4H')}`
-          : fmt('{mode}：减速到 {max} km/h 以下再切换', { mode: st.mode, max: st.switchMaxKmh }),
+        hint: st.canToggle ? keyLabel('driveMode') : '',
       });
     } else {
       hud.setDriveMode(null);
@@ -55,14 +53,13 @@ export function createHudController({ hud, radar, settings, missions, parking, v
         : fmt('减速到 {max} km/h 以下再按', { max });
       hud.setInteraction({ text: fmt('停稳后可操作'), sub, showBar: false });
     } else if (ps.state === PARKING_STATE.READY) {
-      hud.setInteraction({ text: fmt('{key} {action}', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: fmt('移动车辆将取消'), showBar: false });
+      hud.setInteraction({ text: fmt('{key} {action}', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: '', showBar: false });
+    } else if (ps.target.id === 'M02') {
+      hud.setInteraction({ text: fmt('阀门打开，保持停车'), sub: fmt('移车可取消'), showBar: true, progress: ps.progress });
+    } else if (ps.target.id === 'M03') {
+      hud.setInteraction({ text: fmt('正在送电，移车可取消'), sub: '', showBar: true, progress: ps.progress });
     } else {
-      hud.setInteraction({
-        text: ps.target.id === 'M03' ? fmt('正在恢复北杆供电…') : fmt('正在操作… 保持车辆静止'),
-        sub: fmt('移动车辆将取消'),
-        showBar: true,
-        progress: ps.progress,
-      });
+      hud.setInteraction({ text: fmt('正在操作，保持车辆静止'), sub: fmt('移车可取消'), showBar: true, progress: ps.progress });
     }
     hud.update(dt);
   }
@@ -71,9 +68,9 @@ export function createHudController({ hud, radar, settings, missions, parking, v
     // 与停车/四驱判断共用同一份地面水平速率读数，横滑不会被纵向速度掩盖。
     $('speed').textContent = Math.round(groundSpeedKmh(car));
     $('gear').textContent = (car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : car.gear) + (car.autoTrans ? '' : 'M');
-    $('rpmbar').style.width = Math.min(100, car.rpm / 7500 * 100) + '%';
-    $('rpmbar').style.background = car.rpm > 7000 ? '#ff3b30' : '#ffb000';
-    $('rpm').textContent = Math.round(car.rpm / 10) * 10;
+    const rpmGauge = tachometerState(car.spec, car.rpm);
+    $('rpmbar').style.width = `${Math.round(rpmGauge.ratio * 100)}%`;
+    $('rpmbar').style.background = rpmGauge.hot ? '#ff3b30' : '#ffb000';    $('rpm').textContent = Math.round(car.rpm / 10) * 10;
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' fps'; fpsAcc = 0; fpsN = 0; }
     if (settings.radar && !radarOnDash() && (fpsN & 1) === 0) {

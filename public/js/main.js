@@ -36,7 +36,7 @@ import { createWorldSurfaceMap } from './world-zones.js';
 import { createVehicleSlots, VEHICLE_SANDRAIL, VEHICLE_PICKUP } from './vehicle-slots.js';
 import { HudUI, formatDistance } from './hud-ui.js';
 import { MapView } from './map-view.js';
-import { stepRouteProgress, ROUTE_EVENT } from './route-progress.js';
+import { stepRouteProgress, ROUTE_EVENT, ROUTE_REASON } from './route-progress.js';
 import { groundSpeedKmh, isVehicleGrounded, groundedWheelCount, evaluateStableMotion, evaluateStableTerrain, advanceStableHold } from './speed.js';
 import { landmarkInSight, createSightingTracker } from './discovery.js';
 
@@ -451,7 +451,8 @@ async function main() {
   let stableHoldSec = 0;
   let activeVehicleId = slots.current;
   let routePrev = null, routePrevVehicle = null, routeDiscontinuity = true;
-  function resetRouteContinuity() { routePrev = null; routePrevVehicle = null; routeDiscontinuity = true; stableHoldSec = 0; }
+  const routeNoticeByMission = new Map();
+  function resetRouteContinuity() { routePrev = null; routePrevVehicle = null; routeDiscontinuity = true; stableHoldSec = 0; routeNoticeByMission.clear(); }
   // 远眺发现：每秒 4 次检查邻近候选，连续可见 0.6 秒才算发现；只吃模拟时间。
   const sightingTracker = createSightingTracker();
   let sightingAccum = 0;
@@ -465,6 +466,11 @@ async function main() {
   };
   const vehicleName = (id) => T(id === VEHICLE_PICKUP ? 'vehicle.pickup.name' : 'vehicle.sandrail.name');
   const yawOf = (c) => { const f = new THREE.Vector3(0, 0, 1).applyQuaternion(c.quat); return Math.atan2(f.x, f.z); };
+
+  const recordTextFor = (m) => {
+    const branchId = missions.getRouteState?.(m.id)?.branchId || null;
+    return m.recordTextByBranch?.[branchId] || m.recordText || T(m.objectiveKey) || m.objective || fmt('既有记录');
+  };
 
   const missionView = (m) => {
     const objective = missions.getObjective(m.id);
@@ -480,7 +486,7 @@ async function main() {
       landmark: m.landmark,
       position: m.position,
       objectivePoint,
-      recordText: m.recordText || m.objective || '',
+      recordText: recordTextFor(m),
       completedAt: missions.completedAt[m.id] ?? null,
       distanceM: Math.hypot(car.pos.x - objectivePoint.x, car.pos.z - objectivePoint.z),
     };
@@ -587,7 +593,7 @@ async function main() {
     }
     slots.setDriveMode(slots.current, res.mode);
     sfx.play('drive.shift');
-    toast(fmt('已切换到 {mode}', { mode: T(res.mode === DRIVE_MODE.LOW ? 'drive.mode.4l' : 'drive.mode.4h') }));
+    toast(fmt('已切换到 {mode}', { mode: T(res.mode === DRIVE_MODE.LOW ? 'drive.hint4L' : 'drive.hint4H') }));
     saveNow();
   }
 
@@ -608,7 +614,7 @@ async function main() {
     const m = ev.missionId ? MISSION_BY_ID[ev.missionId] : null;
     if (ev.type === MISSION_EVENT.COMPLETED && m) {
       // 一个完成事件只呈现一张结果卡：结果句 + 解锁/探索变化合并，不再叠加横幅、Toast 与第二个关闭框。
-      const lines = [m.recordText || T(m.objectiveKey)];
+      const lines = [recordTextFor(m)];
       if (m.unlocksVehicle === 'pickup') {
         lines.push(pickupAvailable
           ? fmt('皮卡已经可用：按 {key} 打开地图就能换车，不必现在切换。', { key: keyLabel('map') })
@@ -890,7 +896,7 @@ async function main() {
       return {
         id,
         title: T(m.titleKey) || m.title,
-        body: m.recordText || T(m.objectiveKey) || m.objective || fmt('既有记录'),
+        body: recordTextFor(m),
         completedAt: missions.completedAt?.[id] ?? null,
       };
     },
@@ -1073,6 +1079,23 @@ async function main() {
   // 渲染故障、标题、菜单、地图、窗口失焦与后台标签都是独立暂停原因，解除其一不得吞掉其余。
   const worldPaused = () => renderFault || titleScreen.isOpen() || menu.open || mapView.isOpen() || !document.hasFocus() || document.hidden;
 
+  function routeProgressMessage(m, res) {
+    if (res.events.some((e) => e.type === ROUTE_EVENT.COMPLETED)) {
+      if (m.id === 'M01') return '已进入收车缓台，停稳后记录试跑';
+      if (m.id === 'M02') return '已抵达泵站台地，停稳后启动泵站';
+      return '路线阶段完成，前往现场收车';
+    }
+    const next = res.state.stepIndex;
+    if (m.id === 'M01' && next === 1) return '旗口已通过，向计程棚旁的缓台收车';
+    if (m.id === 'M02' && next === 1) return '已进入低区，选择西肩短线或东侧缓线出碗';
+    if (m.id === 'M02' && next === 2) {
+      if (res.state.branchId === 'west') return '沿西肩短线上坡，驶向泵站台地';
+      if (res.state.branchId === 'east') return '沿东侧缓线上坡，驶向泵站台地';
+      return '已越过出口，驶向泵站台地';
+    }
+    return null;
+  }
+
   // ---- 每帧系统更新 ----
   function updateSystems(dt) {
     playTimeSec += dt;
@@ -1094,8 +1117,21 @@ async function main() {
       });
       if (res.changed) {
         missions.setRouteState(m.id, res.state);
-        if (missions.trackedId === m.id && res.events.some((e) => e.type === ROUTE_EVENT.COMPLETED)) toast('路线阶段完成，前往现场收车');
+        routeNoticeByMission.delete(m.id);
+        if (missions.trackedId === m.id) {
+          const msg = routeProgressMessage(m, res);
+          if (msg) toast(msg);
+        }
         saveNow();
+      } else if (res.reason === ROUTE_REASON.VEHICLE_MISMATCH && missions.trackedId === m.id) {
+        const owner = res.state.ownerVehicleId;
+        const key = `${owner || ''}:${slots.current}`;
+        if (routeNoticeByMission.get(m.id) !== key) {
+          routeNoticeByMission.set(m.id, key);
+          toast(fmt('这一段由{vehicle}开始，可换回或从入口重跑', { vehicle: vehicleName(owner) }));
+        }
+      } else if (res.reason !== ROUTE_REASON.VEHICLE_MISMATCH) {
+        routeNoticeByMission.delete(m.id);
       }
     }
     routePrev = routeCurr; routePrevVehicle = slots.current; routeDiscontinuity = false;

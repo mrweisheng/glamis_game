@@ -5,6 +5,7 @@
 import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN, getNewGameStart } from './mission-data.js';
 import { MISSION_STATUS } from './mission-status.js';
 import { STABLE_FORBIDDEN_RADIUS_M, PICKUP_RECOVERY_ANCHOR } from './vehicle-slots.js';
+import { normalizeRouteState } from './route-progress.js';
 
 export const SAVE_VERSION = 1;
 export const SAVE_SLOT_COUNT = 3;
@@ -262,17 +263,11 @@ function normalizeMissions(raw, warnings) {
       for (const [id, state] of Object.entries(out.routeProgress)) {
         if (!MISSION_ID_SET.has(id) || !isPlainObject(state)) continue;
         const def = MISSION_BY_ID[id]?.route;
-        const steps = Array.isArray(def?.steps) ? def.steps.length : 0;
-        const version = Number.isInteger(def?.version) ? def.version : (Number.isInteger(state.version) ? state.version : 0);
-        let stepIndex = Number.isInteger(state.stepIndex) ? Math.max(0, Math.min(steps, state.stepIndex)) : 0;
-        const completed = state.completed === true || (steps > 0 && stepIndex >= steps);
-        if (completed) stepIndex = steps;
-        progress[id] = {
-          version,
-          stepIndex,
-          completed,
-          ownerVehicleId: typeof state.ownerVehicleId === 'string' ? state.ownerVehicleId : null,
-        };
+        if (!def) continue;
+        // 路线版本升级时，旧的部分进度回退到第一步；已完成任务仍保留完成状态与可验证的分支记录。
+        progress[id] = normalizeRouteState(def, state, {
+          missionCompleted: isPlainObject(out.status) && out.status[id] === MISSION_STATUS.COMPLETED,
+        });
       }
     }
     out.routeProgress = progress;

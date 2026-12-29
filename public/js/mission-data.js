@@ -73,7 +73,7 @@ export const MISSION_DATA = Object.freeze([
     // 泵站正面朝向低区出口，玩家从碗底爬上来时能正视阀轮与压力表。
     propAnchor: { x: -108, z: -2026, yaw: 0.28123 },
     route: {
-      version: 2, calibration: 'candidate', maxStepM: 180,
+      version: 3, calibration: 'candidate', maxStepM: 180,
       steps: [
         {
           id: 'm02-bowl-bottom', objectiveText: '先驶入 Filler’s Hole 低处，从两根白桩之间经过',
@@ -81,13 +81,21 @@ export const MISSION_DATA = Object.freeze([
           targets: [{ id: 'bowl-bottom', kind: 'circle', center: { x: -82, z: -1936 }, radius: 18 }],
         },
         {
-          id: 'm02-pump-terrace', objectiveText: '沿白环标出的出口驶上泵站台地',
-          // 一道横跨西肩与东侧缓线的宽出口门；法线由低处指向台地，逆向或台地内短挪不算。
-          targets: [{
-            id: 'pump-exit', kind: 'gate',
-            a: { x: -110, z: -1980 }, b: { x: -62, z: -1988 },
-            normal: { x: -0.277, z: -0.961 }, direction: 'positive',
-          }],
+          id: 'm02-pump-exit', objectiveText: '沿白环标出的出口驶上泵站台地（西肩较短，东侧较缓）',
+          objectivePoint: { x: -82, z: -1985 },
+          // 两道出口门各约 20 m 宽，法线由低处指向台地；走过哪一道就把 branchId 写入路线状态。
+          targets: [
+            {
+              id: 'pump-exit-west', kind: 'gate', branch: 'west',
+              a: { x: -108.1, z: -1977.85 }, b: { x: -89.9, z: -1986.15 },
+              normal: { x: -0.277, z: -0.961 }, direction: 'positive',
+            },
+            {
+              id: 'pump-exit-east', kind: 'gate', branch: 'east',
+              a: { x: -87.89, z: -1989.44 }, b: { x: -68.11, z: -1986.56 },
+              normal: { x: -0.277, z: -0.961 }, direction: 'positive',
+            },
+          ],
         },
         {
           id: 'm02-pump-stop', objectiveText: '到泵站台地停稳',
@@ -98,6 +106,10 @@ export const MISSION_DATA = Object.freeze([
     nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
     worldChanges: ['world.m02.bowlExitConfirmed', 'world.m02.facilityLit'], canCompleteEarly: true,
     recordText: '泵站亮了，反光板标出了刚才的出口。',
+    recordTextByBranch: {
+      west: '沿西肩短线上来，路线更短；泵站已经点亮。',
+      east: '从东侧缓线绕上来，坡更缓；泵站已经点亮。',
+    },
   },
   {
     id: 'M03', type: 'main', batch: 1,

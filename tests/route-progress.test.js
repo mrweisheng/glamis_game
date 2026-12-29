@@ -126,17 +126,25 @@ test('跳点、断点、腾空与车辆归属：不连线、不飞越、不让�
   assert.equal(other.reason, ROUTE_REASON.VEHICLE_MISMATCH);
   const same = input(r, first.state, { x: 0, z: 9 }, { x: 0, z: 11 }, { vehicleId: 'sandrail' });
   assert.equal(same.state.completed, true);
+  // 另一辆车真正从第一道门重新进入时，才原子替换未完成尝试并清掉原车进度。
+  const notReenter = input(r, first.state, { x: 0, z: 1 }, { x: 0, z: 2 }, { vehicleId: 'pickup' });
+  assert.equal(notReenter.reason, ROUTE_REASON.VEHICLE_MISMATCH);
+  const restart = input(r, first.state, { x: 0, z: -1 }, { x: 0, z: 1 }, { vehicleId: 'pickup' });
+  assert.equal(restart.changed, true);
+  assert.equal(restart.state.ownerVehicleId, 'pickup');
+  assert.equal(restart.state.stepIndex, 1);
+  assert.equal(restart.events[0].vehicleId, 'pickup');
 });
 
 test('路线状态兼容：无效版本回安全起点，已完成任务保留永久完成', () => {
   const r = route([step('s1', [circle('c1', 0, 0, 5)]), step('s2', [circle('c2', 20, 0, 5)])]);
   const badVersion = normalizeRouteState(r, { version: 999, stepIndex: 2, completed: true, ownerVehicleId: 'pickup' });
-  assert.deepEqual(badVersion, { version: 1, stepIndex: 0, completed: false, ownerVehicleId: null });
+  assert.deepEqual(badVersion, { version: 1, stepIndex: 0, completed: false, ownerVehicleId: null, branchId: null });
   const kept = normalizeRouteState(r, { version: 999, stepIndex: 0 }, { missionCompleted: true });
   assert.equal(kept.completed, true);
   assert.equal(kept.stepIndex, 2);
   const current = normalizeRouteState(r, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
-  assert.deepEqual(current, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup' });
+  assert.deepEqual(current, { version: 1, stepIndex: 1, completed: false, ownerVehicleId: 'pickup', branchId: null });
 });
 
 test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经正向出口到泵站', () => {
@@ -158,10 +166,11 @@ test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经
 
   const m02 = MISSION_BY_ID.M02;
   const bowl = m02.route.steps[0].targets[0];
-  const exitGate = m02.route.steps[1].targets[0];
+  const exitGates = m02.route.steps[1].targets;
   const terrace = m02.route.steps[2].targets[0];
   const pump = m02.interaction.point;
-  assert.equal(m02.route.version, 2, '改变分支/阶段定义后路线版本必须升级');
+  assert.equal(m02.route.version, 3, '改变分支/阶段定义后路线版本必须升级');
+  assert.deepEqual(exitGates.map((g) => g.branch), ['west', 'east'], '必须分别记录西肩与东侧出口');
   assert.ok(Math.hypot(bowl.center.x - terrace.center.x, bowl.center.z - terrace.center.z) > bowl.radius + terrace.radius + 50,
     '低区、出口与台地不得再相互覆盖');
 
@@ -173,14 +182,31 @@ test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经
   const toLow = input(m02.route, normalizeRouteState(m02.route), { x: bowl.center.x, z: bowl.center.z + bowl.radius + 8 }, bowl.center);
   assert.equal(toLow.state.stepIndex, 1, '进入低区只完成第一阶段');
   assert.equal(toLow.state.completed, false);
+  assert.equal(toLow.state.branchId, null);
 
-  const gateMid = { x: (exitGate.a.x + exitGate.b.x) / 2, z: (exitGate.a.z + exitGate.b.z) / 2 };
-  const gateOut = { x: gateMid.x + exitGate.normal.x * 6, z: gateMid.z + exitGate.normal.z * 6 };
-  const throughGate = input(m02.route, toLow.state, bowl.center, gateOut);
-  assert.equal(throughGate.state.stepIndex, 2, '正向穿出宽出口门后进入台地阶段');
-  assert.equal(throughGate.state.completed, false, '出口门不能与台地停车点同帧缩成一步');
-  const toPump = input(m02.route, throughGate.state, gateOut, pump);
-  assert.equal(toPump.state.completed, true, '经正向出口抵达台地后才完成路线');
-  const reverseGate = input(m02.route, toLow.state, gateOut, bowl.center);
-  assert.equal(reverseGate.changed, false, '从台地逆向穿门不能当作出口');
+  const branches = new Map();
+  for (const exitGate of exitGates) {
+    const gateMid = { x: (exitGate.a.x + exitGate.b.x) / 2, z: (exitGate.a.z + exitGate.b.z) / 2 };
+    const gateOut = { x: gateMid.x + exitGate.normal.x * 6, z: gateMid.z + exitGate.normal.z * 6 };
+    const throughGate = input(m02.route, toLow.state, bowl.center, gateOut);
+    assert.equal(throughGate.state.stepIndex, 2, `${exitGate.branch} 出口应在低区之后判定`);
+    assert.equal(throughGate.state.branchId, exitGate.branch, '必须记住实际走过的出口');
+    assert.equal(throughGate.state.completed, false, '出口门不能与台地停车点同帧缩成一步');
+    const toPump = input(m02.route, throughGate.state, gateOut, pump);
+    assert.equal(toPump.state.completed, true, `经 ${exitGate.branch} 出口抵达台地后才完成路线`);
+    assert.equal(toPump.state.branchId, exitGate.branch, '完成后仍保留分支记录');
+    branches.set(exitGate.branch, throughGate);
+    const reverseGate = input(m02.route, toLow.state, gateOut, bowl.center);
+    assert.equal(reverseGate.changed, false, '从台地逆向穿门不能当作出口');
+  }
+
+  // 换车后若仍在原路径中段，不替换路线；真正重新进入低区才清掉旧分支与旧车归属。
+  const west = branches.get('west');
+  const wrongMid = input(m02.route, west.state, { x: pump.x, z: pump.z }, { x: pump.x + 1, z: pump.z }, { vehicleId: 'pickup' });
+  assert.equal(wrongMid.reason, ROUTE_REASON.VEHICLE_MISMATCH);
+  const reenter = input(m02.route, west.state, { x: bowl.center.x, z: bowl.center.z + bowl.radius + 8 }, bowl.center, { vehicleId: 'pickup' });
+  assert.equal(reenter.changed, true);
+  assert.equal(reenter.state.stepIndex, 1);
+  assert.equal(reenter.state.ownerVehicleId, 'pickup');
+  assert.equal(reenter.state.branchId, null, '重新从入口开始时必须清掉旧出口分支');
 });

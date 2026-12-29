@@ -132,6 +132,8 @@ async function main() {
       ready: !!window.__game,
       helpHidden: document.getElementById('help')?.classList.contains('hidden'),
       tracked: window.__game.missions.getTracked()?.id || null,
+    m02Branch: window.__game.missions.getRouteState('M02')?.branchId || null,
+    m02Record: window.__game.menu.api.getMissionRecord('M02')?.body || '',
       props: window.__game.worldProps.props.length,
       northPole: !!window.__game.worldProps.props.find(p => p.isNorthPole),
       northSite: (() => { const p = window.__game.worldProps.props.find((x) => x.isNorthPole); return { anchorFinite: Number.isFinite(p?.anchor?.x) && Number.isFinite(p?.anchor?.z), hasLight: !!p?.pointLight }; })(),
@@ -141,6 +143,7 @@ async function main() {
       northLayout: (() => { const g = window.__game, p = g.worldProps.props.find((x) => x.mission.id === 'M03'); const c = p?.carportInfo || {}; const v = g.vehicles.pickup.car.pos; return { covered: Math.hypot((c.centerX ?? 9999) - v.x, (c.centerZ ?? 9999) - v.z) < 0.05, width: c.bayWidth, length: c.bayLength, clearance: c.eaveClearance, lamps: c.lampCount, servicePoles: p?.serviceInfo?.poleCount, cableSegments: p?.serviceInfo?.cableSegments, light: !!p?.shelterLight }; })(),
       m01BrakeBoards: window.__game.worldProps.root.getObjectByName('m01-brake-boards')?.children?.length || 0,
       m02Detail: window.__game.worldProps.props.find((x) => x.mission.id === 'M02')?.details || null,
+      m02BranchMarkers: Object.keys(window.__game.worldProps.props.find((x) => x.mission.id === 'M02')?.branchMarkers || {}).length,
       gpuHidden: document.getElementById('gpu')?.style.display === 'none',
       landmarks: window.__game.landmarks?.groups?.length + window.__game.landmarks?.flags?.length + window.__game.landmarks?.birds?.length,
       bushes: !!bushes && bushes.geometry.attributes.position.count > 1000,
@@ -171,6 +174,7 @@ async function main() {
   if (!s.northLayout.covered || s.northLayout.width < 4.2 || s.northLayout.length < 6.4 || s.northLayout.clearance < 3 || s.northLayout.lamps !== 2 || s.northLayout.servicePoles !== 2 || s.northLayout.cableSegments < 7 || !s.northLayout.light) fail('M03 车棚/电缆/灯与皮卡出场位未对齐: ' + JSON.stringify(s.northLayout));
   if (s.m01BrakeBoards !== 2) fail('M01 旗口前缺少两组提前收油折角板: ' + s.m01BrakeBoards);
   if (!s.m02Detail || s.m02Detail.pipeMeshes !== 2 || !(s.m02Detail.reflectorThickness > 0.03)) fail('M02 连续管路或双面反光板构造不完整: ' + JSON.stringify(s.m02Detail));
+  if (s.m02BranchMarkers !== 2) fail('M02 应分别建立西肩与东侧两块出口牌: ' + s.m02BranchMarkers);
   const m02Stages = JSON.parse(evalJs(`JSON.stringify((() => {
     const wp = window.__game.worldProps;
     const mech = wp.props.find((p) => p.mission.id === 'M02').mechanism;
@@ -293,8 +297,10 @@ async function main() {
     parking: window.__game.parking.getState().state,
     target: window.__game.parking.getState().target?.id || null,
     route: window.__game.missions.getRouteState('M02'),
+    prompt: document.getElementById('interact-text')?.textContent || '',
   })`));
-  if (nearM02.parking !== 'ready' || nearM02.target !== 'M02' || !nearM02.route?.completed) fail('M02 碗底→泵站路线未就绪: ' + JSON.stringify(nearM02));
+  if (nearM02.parking !== 'ready' || nearM02.target !== 'M02' || !nearM02.route?.completed || nearM02.route?.branchId !== 'west') fail('M02 碗底→西肩→泵站路线未就绪: ' + JSON.stringify(nearM02));
+  if (!nearM02.prompt.includes('启动泵站')) fail('M02 现场操作句应直接写明启动泵站: ' + JSON.stringify(nearM02));
   // 第一次 F 用于关闭 M01 的现场记录卡，不能顺带激活停车；松开后第二次按下才开始 M02 过程交互。
   evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
   await sleep(160);
@@ -313,6 +319,10 @@ async function main() {
     const ps = evalJs(`JSON.stringify({ state: window.__game.parking.getState().state, progress: window.__game.parking.getState().progress })`);
     fail('M02 泵站过程交互未完成: ' + m02 + ' ' + ps);
   }
+  const m02Record = evalJs(`window.__game.menu.api.getMissionRecord('M02')?.body || ''`);
+  if (!m02Record.includes('西肩短线上来')) fail('M02 完成记录未保留实际走过的出口: ' + m02Record);
+  const m02BranchPanels = JSON.parse(evalJs(`JSON.stringify((() => { const m = window.__game.worldProps.props.find((p) => p.mission.id === 'M02').branchMarkers; return { west: m.west.panel.rotation.y, east: m.east.panel.rotation.y }; })())`));
+  if (Math.abs(m02BranchPanels.west) > 1e-6 || m02BranchPanels.east < 0.5) fail('M02 只应翻走过的西肩出口牌: ' + JSON.stringify(m02BranchPanels));
   const m02Mech = evalJs(`window.__game.worldProps.props.find((p) => p.mission.id === 'M02').mechanismProgress`);
   if (m02Mech !== 1) fail('M02 泵站机构未落到完成位: ' + m02Mech);
 
@@ -383,12 +393,15 @@ async function main() {
     current: window.__game.slots.current,
     mode: window.__game.slots.getDriveMode('pickup'),
     tracked: window.__game.missions.getTracked()?.id || null,
+    m02Branch: window.__game.missions.getRouteState('M02')?.branchId || null,
+    m02Record: window.__game.menu.api.getMissionRecord('M02')?.body || '',
     pointer: localStorage.getItem('glamis-save-slot-1:ptr'),
     copies: [localStorage.getItem('glamis-save-slot-1'), localStorage.getItem('glamis-save-slot-1:b')].filter(Boolean).length,
     label: document.getElementById('title-continue').textContent,
   })`));
   if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L' || restored.tracked !== 'M04') fail('刷新读档未恢复状态或批次 2 未开放: ' + JSON.stringify(restored));
   if (!['a', 'b'].includes(restored.pointer) || restored.copies < 1) fail('双副本存档指针或副本缺失: ' + JSON.stringify(restored));
+  if (restored.m02Branch !== 'west' || !restored.m02Record.includes('西肩短线上来')) fail('M02 出口分支未随存档正确读回: ' + JSON.stringify(restored));
   if (restored.label !== '继续游戏') fail('有档标题主按钮应显示“继续游戏”: ' + JSON.stringify(restored));
 
   // 退出到标题：应回到标题页并可再次进入
@@ -443,6 +456,7 @@ async function main() {
 try {
   await main();
 } catch (e) {
+  console.error('SMOKE ERROR:', e?.stack || e);
   process.exitCode = 1;
 } finally {
   try { ab(['close']); } catch { /* ignore */ }

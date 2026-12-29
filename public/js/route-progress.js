@@ -73,6 +73,27 @@ function targetHit(target, prev, curr, grounded) {
   return null;
 }
 
+function freshEntryHit(target, prev, curr, grounded) {
+  if (target.allowAirborne !== true && grounded === false) return null;
+  if (target.kind === 'circle') {
+    // 已经在圈内不算“重新从入口进入”；必须由外向内跨过圈边。
+    const dx = prev.x - target.center.x, dz = prev.z - target.center.z;
+    if (dx * dx + dz * dz <= target.radius * target.radius) return null;
+    return segmentCircleHit(prev, curr, target);
+  }
+  if (target.kind === 'gate') return segmentGateHit(prev, curr, target);
+  return null;
+}
+
+function routeBranchIds(route) {
+  const out = new Set();
+  for (const step of route?.steps || []) {
+    for (const target of step?.targets || []) {
+      if (typeof target?.branch === 'string' && target.branch.trim()) out.add(target.branch);
+    }
+  }
+  return out;
+}
 export function validateRouteDefinition(route) {
   const problems = [];
   if (!route || typeof route !== 'object') return ['路线定义必须是对象'];
@@ -120,9 +141,11 @@ export function validateRouteDefinition(route) {
 export function normalizeRouteState(route, snapshot = null, options = {}) {
   const steps = Array.isArray(route?.steps) ? route.steps : [];
   const version = Number.isInteger(route?.version) && route.version > 0 ? route.version : 0;
-  const base = { version, stepIndex: 0, completed: false, ownerVehicleId: null };
+  const branches = routeBranchIds(route);
+  const branchOf = (value) => (typeof value === 'string' && branches.has(value) ? value : null);
+  const base = { version, stepIndex: 0, completed: false, ownerVehicleId: null, branchId: null };
   if (options.missionCompleted === true) {
-    return { ...base, stepIndex: steps.length, completed: steps.length > 0 };
+    return { ...base, stepIndex: steps.length, completed: steps.length > 0, branchId: branchOf(snapshot?.branchId) };
   }
   if (!snapshot || typeof snapshot !== 'object' || snapshot.version !== version) return base;
   let stepIndex = Number.isInteger(snapshot.stepIndex) ? clamp(snapshot.stepIndex, 0, steps.length) : 0;
@@ -133,6 +156,7 @@ export function normalizeRouteState(route, snapshot = null, options = {}) {
     stepIndex: completed ? steps.length : stepIndex,
     completed,
     ownerVehicleId: typeof snapshot.ownerVehicleId === 'string' ? snapshot.ownerVehicleId : null,
+    branchId: branchOf(snapshot.branchId),
   };
 }
 
@@ -159,9 +183,20 @@ export function stepRouteProgress({
 
   let idx = safeState.stepIndex;
   let owner = safeState.ownerVehicleId || null;
+  let branch = safeState.branchId || null;
   let cursorT = 0;
   let advanced = false;
   const events = [];
+
+  // 另一辆车只有真正从入口重新进入，才原子替换这次未完成尝试；单纯切车不清掉原车成绩。
+  const current = steps[idx];
+  if (idx > 0 && current && current.shared !== true && owner && vehicleId && owner !== vehicleId) {
+    const restart = (steps[0].targets || []).some((target) => freshEntryHit(target, prev, curr, grounded) !== null);
+    if (!restart) return noAdvance(ROUTE_REASON.VEHICLE_MISMATCH);
+    idx = 0;
+    owner = null;
+    branch = null;
+  }
 
   while (idx < steps.length) {
     const step = steps[idx];
@@ -179,11 +214,13 @@ export function stepRouteProgress({
     }
     if (!best) break;
     if (vehicleBound && !owner) owner = vehicleId || null;
+    if (typeof best.target.branch === 'string' && best.target.branch.trim()) branch = best.target.branch;
     events.push({
       type: ROUTE_EVENT.STEP,
       missionId: route.missionId ?? null,
       stepId: step.id,
       targetId: best.target.id ?? null,
+      branchId: best.target.branch ?? null,
       vehicleId,
       t: best.t,
     });
@@ -200,6 +237,7 @@ export function stepRouteProgress({
     stepIndex: idx,
     completed,
     ownerVehicleId: completed ? null : owner,
+    branchId: branch,
   };
   return { state: nextState, events, changed: true, reason: null };
 }

@@ -421,6 +421,7 @@ test('读入白名单：未知任务、非法位图、越界位姿与禁区稳�
   assert.equal(normalized.missions.trackedId, null);
   assert.deepEqual(Object.keys(normalized.missions.routeProgress), ['M01']);
   assert.equal(normalized.missions.routeProgress.M01.stepIndex, 2, '路线进度按当前步骤数收敛');
+  assert.equal(normalized.missions.routeProgress.M01.branchId, null);
   assert.deepEqual(normalized.exploration, {});
   assert.equal(normalized.vehicles.sandrail.position, null);
   assert.deepEqual(normalized.vehicles.sandrail.physics, {});
@@ -449,4 +450,25 @@ test('导入预览：先解析与迁移，不写入任何槽位', async () => {
   assert.equal(ok.snapshot.savedAt, 1234);
   assert.equal(ok.snapshot.playTimeSec, 99);
   assert.deepEqual(ok.warnings, []);
+});
+
+test('M02 出口分支随存档往返保留，旧版本与非法分支被安全清理', () => {
+  const manager = createSaveManager(memoryStorage());
+  const snap = createEmptySnapshot({ now: 1000 });
+  snap.missions.status.M02 = 'completed';
+  snap.missions.routeProgress = {
+    M02: { version: 3, stepIndex: 3, completed: true, ownerVehicleId: null, branchId: 'east' },
+  };
+  assert.equal(manager.save(1, snap).ok, true);
+  assert.equal(manager.load(1).save.missions.routeProgress.M02.branchId, 'east');
+
+  const invalid = normalizeSnapshot({ ...snap, missions: { ...snap.missions, status: { ...snap.missions.status, M02: 'available' }, routeProgress: {
+    M02: { version: 3, stepIndex: 2, completed: false, ownerVehicleId: 'sandrail', branchId: 'unknown' },
+  } } });
+  assert.equal(invalid.missions.routeProgress.M02.branchId, null);
+  const oldVersion = normalizeSnapshot({ ...snap, missions: { ...snap.missions, status: { ...snap.missions.status, M02: 'available' }, routeProgress: {
+    M02: { version: 2, stepIndex: 2, completed: false, ownerVehicleId: 'sandrail', branchId: 'west' },
+  } } });
+  assert.equal(oldVersion.missions.routeProgress.M02.stepIndex, 0, '路线版本升级后部分旧进度回到第一步');
+  assert.equal(oldVersion.missions.routeProgress.M02.branchId, null);
 });

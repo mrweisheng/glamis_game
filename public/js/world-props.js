@@ -49,6 +49,7 @@ function makeLabel() {
 
 let _beamTex = null, _glowTex = null;
 let _stripeTex = null, _brakeTex = null, _panelTex = null, _gaugeTex = null, _reflectorTex = null;
+const _branchTex = {};
 
 function beamTexture() {
   if (_beamTex) return _beamTex;
@@ -180,6 +181,55 @@ function reflectorTexture() {
   _reflectorTex = new THREE.CanvasTexture(cv);
   _reflectorTex.colorSpace = THREE.SRGBColorSpace;
   return _reflectorTex;
+}
+
+function branchMarkerTexture(branch) {
+  if (_branchTex[branch]) return _branchTex[branch];
+  const cv = document.createElement('canvas');
+  cv.width = 160; cv.height = 112;
+  const g = cv.getContext('2d');
+  g.fillStyle = branch === 'west' ? '#e7ddc6' : '#d9e7dd'; g.fillRect(0, 0, 160, 112);
+  g.strokeStyle = '#2a2118'; g.lineWidth = 7; g.strokeRect(4, 4, 152, 104);
+  g.fillStyle = '#d95e18';
+  const rings = branch === 'west' ? 1 : 2;
+  for (let i = 0; i < rings; i++) {
+    g.beginPath(); g.arc(80, 34 + i * 26, 12, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#e7ddc6'; g.beginPath(); g.arc(80, 34 + i * 26, 5.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#d95e18';
+  }
+  g.fillStyle = '#2a2118'; g.font = '700 24px sans-serif'; g.textAlign = 'center';
+  g.fillText(branch === 'west' ? '西肩' : '东侧', 80, 102);
+  _branchTex[branch] = new THREE.CanvasTexture(cv);
+  _branchTex[branch].colorSpace = THREE.SRGBColorSpace;
+  return _branchTex[branch];
+}
+
+function makeM02BranchMarkers(terrainData, route) {
+  const out = {}, mats = commonMaterials();
+  const step = route?.steps?.find((s) => s.id === 'm02-pump-exit');
+  for (const target of step?.targets || []) {
+    if (!target.branch || !target.a || !target.b) continue;
+    const cx = (target.a.x + target.b.x) * 0.5, cz = (target.a.z + target.b.z) * 0.5;
+    const nx = target.normal?.x || 0, nz = target.normal?.z || 1;
+    // 牌面放在出口上坡侧，朝回低区；完成前折叠，只有实际走过的出口才翻面。
+    const x = cx + nx * 4.5, z = cz + nz * 4.5;
+    const g = new THREE.Group();
+    g.name = `m02-branch-marker-${target.branch}`;
+    g.position.set(x, terrainData.height(x, z) + 0.02, z);
+    g.rotation.y = Math.atan2(-nx, -nz);
+    cyl(g, mats.concrete, 0.24, 0.30, 0.26, 0, 0.10, 0, 0, 0, 0, 10);
+    cyl(g, mats.metal, 0.045, 0.055, 1.72, 0, 0.96, 0, 0, 0, 0, 8);
+    const panel = new THREE.Group();
+    panel.position.set(0, 1.72, 0.03);
+    panel.rotation.y = 1.15;
+    const front = new THREE.MeshStandardMaterial({ map: branchMarkerTexture(target.branch), roughness: 0.62, metalness: 0.12 });
+    const back = new THREE.MeshStandardMaterial({ color: 0x5e6769, roughness: 0.78, metalness: 0.25 });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.68, 0.05),
+      [mats.darkMetal, mats.darkMetal, mats.darkMetal, mats.darkMetal, front, back]);
+    board.castShadow = true; panel.add(board); g.add(panel);
+    out[target.branch] = { group: g, panel };
+  }
+  return out;
 }
 
 function makeGlow(color = 0xffcf7a, scale = 2.4) {
@@ -663,6 +713,11 @@ export function createWorldProps({ scene, terrainData, missions }) {
     built.group.position.set(propAnchor.x, y + 0.04, propAnchor.z);
     if (Number.isFinite(propAnchor.yaw)) built.group.rotation.y = propAnchor.yaw;
     root.add(built.group);
+    if (m.id === 'M02') {
+      const markers = makeM02BranchMarkers(terrainData, m.route);
+      for (const marker of Object.values(markers)) root.add(marker.group);
+      built.branchMarkers = markers;
+    }
     if (isNorthPole) {
       // 车棚放在真实皮卡出场位上，大小按皮卡外廓留出前后与两侧余量；
       // 检修灯沿电缆从配电柜逐段指向车棚，而不是把全部零件挤在杆脚。
@@ -751,7 +806,8 @@ export function createWorldProps({ scene, terrainData, missions }) {
       const m = p.mission;
       const st = missions.getStatus(m.id);
       const tracked = missions.trackedId === m.id;
-      const key = `${st}:${tracked ? 1 : 0}`;
+      const branchId = m.id === 'M02' ? (missions.getRouteState(m.id)?.branchId || '') : '';
+      const key = `${st}:${tracked ? 1 : 0}:${branchId}`;
       if (key === p.key) continue;
       p.key = key;
       const title = T(m.titleKey) || m.title;
@@ -781,6 +837,12 @@ export function createWorldProps({ scene, terrainData, missions }) {
           gl.visible = !hidden;
           gl.material.color.setHex(done ? 0x9fe0ad : tracked ? 0xff8a4a : 0xffb34d);
           gl.material.opacity = done ? 0.55 : tracked ? 0.72 : hidden ? 0 : 0.32;
+        }
+      }
+      if (p.branchMarkers) {
+        for (const id of ['west', 'east']) {
+          const marker = p.branchMarkers[id];
+          if (marker) marker.panel.rotation.y = done && branchId === id ? 0 : 1.15;
         }
       }
       if (done) { applyMechanism(p, 1); p._inProgress = false; }

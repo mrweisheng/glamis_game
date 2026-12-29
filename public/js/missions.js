@@ -51,6 +51,8 @@ export class MissionSystem {
   getTracked() { return this.trackedId ? this.getMission(this.trackedId) : null; }
 
   _routePoint(step) {
+    const stepPoint = step?.objectivePoint;
+    if (stepPoint && Number.isFinite(stepPoint.x) && Number.isFinite(stepPoint.z)) return { x: stepPoint.x, z: stepPoint.z };
     const t = step?.targets?.[0];
     if (!t) return null;
     if (t.objectivePoint && Number.isFinite(t.objectivePoint.x) && Number.isFinite(t.objectivePoint.z)) return { x: t.objectivePoint.x, z: t.objectivePoint.z };
@@ -74,6 +76,7 @@ export class MissionSystem {
       stepIndex: Number.isInteger(state.stepIndex) ? Math.max(0, state.stepIndex) : 0,
       completed: state.completed === true,
       ownerVehicleId: typeof state.ownerVehicleId === 'string' ? state.ownerVehicleId : null,
+      branchId: typeof state.branchId === 'string' ? state.branchId : null,
     };
     return true;
   }
@@ -90,7 +93,7 @@ export class MissionSystem {
       if (step) {
         return {
           text: step.objectiveText || '', textKey: null, point: this._routePoint(step),
-          kind: 'route', canInteract: false, stepIndex: rs.stepIndex, completed: false,
+          kind: 'route', canInteract: false, stepIndex: rs.stepIndex, branchId: rs.branchId || null, completed: false,
         };
       }
     }

@@ -10,6 +10,22 @@ export function formatDistance(meters) {
   return fmt('{v} 公里', { v: (meters / 1000).toFixed(1) });
 }
 
+// 仪表量程必须按当前车辆规格归一化：皮卡 4500 断油不能只显示在固定 7500 量程的六成处。
+export function tachometerState(spec = {}, rpm = 0) {
+  const rawLimit = Number(spec?.revLimit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 7500;
+  const rawRed = Number(spec?.redline ?? spec?.shiftUp);
+  const redline = Number.isFinite(rawRed) && rawRed > 0 && rawRed <= limit ? rawRed : limit * 0.93;
+  const rawRpm = Number(rpm);
+  const safeRpm = Number.isFinite(rawRpm) ? Math.max(0, rawRpm) : 0;
+  return {
+    limit,
+    redline,
+    ratio: Math.max(0, Math.min(1, safeRpm / limit)),
+    hot: safeRpm > redline,
+  };
+}
+
 export class HudUI {
   constructor() {
     this.mission = $('mission-hud');
