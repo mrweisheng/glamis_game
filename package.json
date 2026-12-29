@@ -8,7 +8,9 @@
     "start": "node server.js 8080",
     "test": "node --test",
     "smoke": "node tools/e2e-smoke.mjs",
-    "regression": "node tools/drive-regression.mjs"
+    "regression": "node tools/drive-regression.mjs",
+    "scan": "node tools/landing-scan.mjs",
+    "perf": "node tools/perf-route.mjs"
   },
   "keywords": [],
   "author": "",

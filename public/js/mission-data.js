@@ -1,7 +1,7 @@
 // 关卡任务数据：6 条主线 + 7 条可选任务。
 // 该文件只保存逻辑与内容元数据，不依赖浏览器、DOM 或物理模块。
-// 用户可见文案通过 titleKey / objectiveKey 等键在 i18n.js 中维护，
-// title / objective 仅作为中文工作文案回退。
+// 用户可见文案通过 titleKey / objectiveKey 等键在 text.js 中维护，
+// title / objective / recordText 直接使用简体中文。
 //
 // 坐标口径：米；+x 向东，-z 向北。O01 / O02 的精确落点尚未实机标定，
 // 因而明确标记 positionCalibration: 'pending'，切勿当作已验证坐标。
@@ -52,6 +52,7 @@ export const MISSION_DATA = Object.freeze([
     },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m01.sandRouteRecorded'], canCompleteEarly: true,
+    recordText: '这段先下后上，缓台在第二面旗后。',
   },
   {
     id: 'M02', type: 'main', batch: 1,
@@ -78,11 +79,13 @@ export const MISSION_DATA = Object.freeze([
     },
     nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
     worldChanges: ['world.m02.bowlExitConfirmed', 'world.m02.facilityLit'], canCompleteEarly: true,
+    recordText: '泵站亮了，反光板标出了刚才的出口。',
   },
   {
     id: 'M03', type: 'main', batch: 1,
     titleKey: 'mission.m03.title', title: '北杆恢复通电',
-    landmark: '北杆', position: { x: 650, z: -1250 }, positionCalibration: 'verified',
+    landmark: '北杆', position: { x: 650, z: -1250 }, positionCalibration: 'candidate',
+    positionNote: '评审基线把北杆从已验证退回候选；旧档与候选停车位需按第5节白模和两车四向实车复核后再定稿。',
     drivingStyle: '机械交互、核心世界事件',
     discovery: { methods: ['batch'], batch: 1 },
     startCondition: { type: 'batch_open', batch: 1 },
@@ -91,6 +94,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 650, z: -1250 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'core', nodeRadius: NODE_RADIUS.core, unlocksVehicle: 'pickup',
     worldChanges: ['world.m03.northPolePowered', 'world.pickupUnlocked', 'world.m03.coreLit'], canCompleteEarly: true,
+    recordText: '北杆已通电。灯下的皮卡可以开了。',
   },
   {
     id: 'M04', type: 'main', batch: 2,
@@ -104,6 +108,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: -467, z: -2865 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m04.doglegPassageMarked'], canCompleteEarly: true,
+    recordText: '转过第二道弯，道班房在平原那头。',
   },
   {
     id: 'M05', type: 'main', batch: 2,
@@ -117,6 +122,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 2810, z: 1198 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m05.slideRouteRecorded'], canCompleteEarly: true,
+    recordText: '横坡尽头有片缓地，下面也绕得过。',
   },
   {
     id: 'M06', type: 'main', batch: 3,
@@ -130,6 +136,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: -2139, z: -3109 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m06.osborneMarkerSet'], canCompleteEarly: true,
+    recordText: '从这里能看见来时的两道沙脊。',
   },
 
   // 可选任务；O01 / O02 的精确落点尚待实机标定。
@@ -146,6 +153,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 1500, z: -300 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o01.oldRoadRecorded'], canCompleteEarly: true,
+    recordText: '硬底比两侧的沙安静。',
   },
   {
     id: 'O02', type: 'optional', batch: null,
@@ -160,6 +168,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 1200, z: -3000 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o02.washPassageRecorded'], canCompleteEarly: true,
+    recordText: '低岸的碎石下是硬底。',
   },
   {
     id: 'O03', type: 'optional', batch: null,
@@ -173,6 +182,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 2882, z: -4127 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
     worldChanges: ['world.o03.glamisFlatsFacilityLit'], canCompleteEarly: true,
+    recordText: '平原尽头有了夜里能认的灯。',
   },
   {
     id: 'O04', type: 'optional', batch: null,
@@ -186,6 +196,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: -3061, z: 1695 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.5, 1], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o04.geckoLoopRecorded'], canCompleteEarly: true,
+    recordText: '绕过背坡，缺口牌又出现了。',
   },
   {
     id: 'O05', type: 'optional', batch: null,
@@ -199,6 +210,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 3917, z: 3002 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o05.lizardHillRecorded'], canCompleteEarly: true,
+    recordText: '双峰在低处看起来只剩一个。',
   },
   {
     id: 'O06', type: 'optional', batch: null,
@@ -212,6 +224,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 6458, z: 4796 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o06.chinaWallRecorded'], canCompleteEarly: true,
+    recordText: '沿墙走，低处有一道风口。',
   },
   {
     id: 'O07', type: 'optional', batch: null,
@@ -225,6 +238,7 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 6412, z: 7227 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o07.wallEdgeRecorded'], canCompleteEarly: true,
+    recordText: '最后一道沙脊之后，来路还看得见。',
   },
 ]);
 

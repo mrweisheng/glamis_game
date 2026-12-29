@@ -15,6 +15,7 @@ export const PARKING_REASON = Object.freeze({
   NO_TARGET: 'noTarget',
   OUT_OF_RANGE: 'outOfRange',
   TOO_FAST: 'tooFast',
+  AIRBORNE: 'airborne',
   MOVED: 'moved',
   CANCELLED: 'cancelled',
 });
@@ -74,6 +75,7 @@ export class ParkingInteractionController {
     this.progress = 0;
     this.distanceM = Infinity;
     this.speedKmh = 0;
+    this.grounded = true;
     this.durationSec = PARKING_DEFAULTS.defaultDurationSec;
     this._wasTriggerDown = false;
     this._startedAtMs = null;
@@ -139,8 +141,9 @@ export class ParkingInteractionController {
     if (this.onEvent) this.onEvent({ type, ...extra });
   }
 
-  update({ x, z, speedKmh = 0, dt = 0, nowMs, trigger = false, pressed = false, holding = false } = {}) {
+  update({ x, z, speedKmh = 0, grounded = true, dt = 0, nowMs, trigger = false, pressed = false, holding = false } = {}) {
     this.speedKmh = Math.abs(finite(speedKmh, 0));
+    this.grounded = grounded === true;
     const triggerDown = !!trigger || !!pressed || !!holding;
     // 一次按下只触发一帧；按住不放不会重复触发，松开也不会取消进行中的动作。
     const pressedNow = triggerDown && !this._wasTriggerDown;
@@ -158,8 +161,8 @@ export class ParkingInteractionController {
     if (this.state === PARKING_STATE.COMPLETED) return this.getState();
 
     if (this.state === PARKING_STATE.IN_PROGRESS) {
-      if (this.speedKmh > this.target.cancelSpeedKmh || this.distanceM > this.target.radiusM) {
-        this.cancel(PARKING_REASON.MOVED);
+      if (!this.grounded || this.speedKmh > this.target.cancelSpeedKmh || this.distanceM > this.target.radiusM) {
+        this.cancel(this.grounded ? PARKING_REASON.MOVED : PARKING_REASON.AIRBORNE);
         return this.getState();
       }
       let nextProgress = this.progress;
@@ -188,6 +191,14 @@ export class ParkingInteractionController {
     if (this.distanceM > this.target.radiusM) {
       this.state = PARKING_STATE.FAR;
       this.reason = PARKING_REASON.OUT_OF_RANGE;
+      this.progress = 0;
+      this._startedAtMs = null;
+      return this.getState();
+    }
+    // 腾空经过停车圈不能操作：先落地再判断低速。
+    if (!this.grounded) {
+      this.state = PARKING_STATE.TOO_FAST;
+      this.reason = PARKING_REASON.AIRBORNE;
       this.progress = 0;
       this._startedAtMs = null;
       return this.getState();
@@ -243,6 +254,7 @@ export class ParkingInteractionController {
       progress: this.progress,
       distanceM: this.distanceM,
       speedKmh: this.speedKmh,
+      grounded: this.grounded,
       durationSec: this.durationSec,
       immediate: !!(this.target && this.target.immediate),
       target: this.target,

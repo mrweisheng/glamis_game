@@ -1,5 +1,6 @@
 // 世界现场物件：北杆、任务现场路牌与状态灯、追踪信标。
 // 这是任务在世界里的可读锚点：玩家在接近现场时必须能看见“在哪停、这里是什么任务、是否已完成”。
+// 首批三站（M01 计程棚、M02 泵站、M03 北杆）使用差异化程序化构图与独立可动节点；其余站点保留通用现场牌。
 import * as THREE from 'three';
 import { MISSION_DATA } from './mission-data.js';
 import { MISSION_STATUS } from './mission-status.js';
@@ -46,6 +47,7 @@ function makeLabel() {
 }
 
 let _beamTex = null, _glowTex = null;
+let _stripeTex = null, _panelTex = null, _gaugeTex = null, _reflectorTex = null;
 
 function beamTexture() {
   if (_beamTex) return _beamTex;
@@ -79,6 +81,83 @@ function glowTexture() {
   return _glowTex;
 }
 
+// 斜纹警示面：翻片箱背面、折角板与反光板共用，靠磨损噪点避免均匀铺图。
+function stripeTexture() {
+  if (_stripeTex) return _stripeTex;
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 96;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#d8c8a8'; g.fillRect(0, 0, 128, 96);
+  g.strokeStyle = '#c65714'; g.lineWidth = 18;
+  for (let i = -120; i < 220; i += 44) {
+    g.beginPath(); g.moveTo(i, 96); g.lineTo(i + 80, 0); g.stroke();
+  }
+  // 砂磨褪色与划痕
+  g.fillStyle = 'rgba(240,232,214,0.25)';
+  for (let i = 0; i < 40; i++) {
+    g.fillRect((i * 37) % 128, (i * 23) % 96, 12 + (i % 7) * 3, 3);
+  }
+  g.strokeStyle = 'rgba(40,28,18,0.35)'; g.lineWidth = 1;
+  for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(i * 17, 8 + i * 9); g.lineTo(i * 17 + 24, 10 + i * 9); g.stroke(); }
+  _stripeTex = new THREE.CanvasTexture(cv);
+  _stripeTex.colorSpace = THREE.SRGBColorSpace;
+  return _stripeTex;
+}
+
+function wornPanelTexture() {
+  if (_panelTex) return _panelTex;
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 96;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#cfc6b2'; g.fillRect(0, 0, 128, 96);
+  g.fillStyle = 'rgba(120,102,78,0.22)';
+  for (let i = 0; i < 30; i++) g.fillRect((i * 41) % 128, (i * 29) % 96, 10 + (i % 5) * 4, 4);
+  g.strokeStyle = 'rgba(70,52,34,0.55)'; g.lineWidth = 3;
+  g.strokeRect(6, 6, 116, 84);
+  _panelTex = new THREE.CanvasTexture(cv);
+  _panelTex.colorSpace = THREE.SRGBColorSpace;
+  return _panelTex;
+}
+
+function gaugeTexture() {
+  if (_gaugeTex) return _gaugeTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#e6ddc8'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#2b2219'; g.lineWidth = 4; g.stroke();
+  g.strokeStyle = '#a33a1c'; g.lineWidth = 6;
+  g.beginPath(); g.arc(64, 64, 46, Math.PI * 0.78, Math.PI * 2.22); g.stroke();
+  g.strokeStyle = '#2b2219'; g.lineWidth = 2;
+  for (let i = 0; i < 13; i++) {
+    const a = Math.PI * 0.78 + (Math.PI * 1.44 * i) / 12;
+    g.beginPath();
+    g.moveTo(64 + Math.cos(a) * 38, 64 + Math.sin(a) * 38);
+    g.lineTo(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50);
+    g.stroke();
+  }
+  g.fillStyle = '#2b2219'; g.font = '700 13px sans-serif'; g.textAlign = 'center';
+  g.fillText('压力', 64, 88);
+  _gaugeTex = new THREE.CanvasTexture(cv);
+  _gaugeTex.colorSpace = THREE.SRGBColorSpace;
+  return _gaugeTex;
+}
+
+function reflectorTexture() {
+  if (_reflectorTex) return _reflectorTex;
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#e4d8b8'; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = '#c65714'; g.fillRect(0, 0, 128, 10); g.fillRect(0, 54, 128, 10);
+  g.fillStyle = '#ff9a3c';
+  g.beginPath(); g.moveTo(34, 32); g.lineTo(78, 32); g.lineTo(70, 22); g.lineTo(92, 32); g.lineTo(70, 42); g.lineTo(78, 32); g.fill();
+  g.fillStyle = '#2b2219'; g.font = '700 13px sans-serif'; g.fillText('出口', 12, 36);
+  _reflectorTex = new THREE.CanvasTexture(cv);
+  _reflectorTex.colorSpace = THREE.SRGBColorSpace;
+  return _reflectorTex;
+}
+
 function makeGlow(color = 0xffcf7a, scale = 2.4) {
   const mat = new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   const sprite = new THREE.Sprite(mat);
@@ -101,70 +180,305 @@ function makeBeacon(color) {
   return mesh;
 }
 
+// ---------- 通用几何辅助 ----------
+function box(parent, mat, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+function cyl(parent, mat, rt, rb, h, x, y, z, rx = 0, ry = 0, rz = 0, seg = 10) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+function tubeBetween(parent, mat, a, b, r = 0.03) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const dir = vb.clone().sub(va);
+  const len = dir.length();
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+  m.position.copy(va).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+function commonMaterials() {
+  return {
+    concrete: new THREE.MeshStandardMaterial({ color: 0x777065, roughness: 0.95, metalness: 0.02 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x8a9498, roughness: 0.48, metalness: 0.72 }),
+    darkMetal: new THREE.MeshStandardMaterial({ color: 0x3d4244, roughness: 0.62, metalness: 0.55 }),
+    rust: new THREE.MeshStandardMaterial({ color: 0x7a4a2e, roughness: 0.9, metalness: 0.15 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x6a5a46, roughness: 0.84, metalness: 0.1 }),
+    white: new THREE.MeshStandardMaterial({ color: 0xd6d0c0, roughness: 0.7, metalness: 0.1 }),
+    orange: new THREE.MeshStandardMaterial({ color: 0xd96b1e, roughness: 0.7, metalness: 0.12 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x1f2224, roughness: 0.95, metalness: 0.02 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xd9d6cc, roughness: 0.35, metalness: 0.05 }),
+  };
+}
+
+function makeFlagPole(parent, mats, x, z, height = 3.4) {
+  cyl(parent, mats.wood, 0.025, 0.03, height, x, height / 2 + 0.18, z, 0, 0, 0, 6);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), new THREE.MeshBasicMaterial({ color: 0xd96b1e, side: THREE.DoubleSide }));
+  flag.position.set(x + 0.33, height + 0.03, z);
+  parent.add(flag);
+  return flag;
+}
+
+// ---------- M01 沙丘试跑：开阔的试跑终点 ----------
+function makeM01() {
+  const g = new THREE.Group();
+  const mats = commonMaterials();
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a2a1a });
+  // 压实停靠位与半埋基座
+  box(g, mats.concrete, 4.2, 0.16, 3.0, 0, 0.08, 0);
+  // 入口旗阵中的两面高旗
+  makeFlagPole(g, mats, -1.9, 0.5, 4.0);
+  makeFlagPole(g, mats, 1.9, 0.5, 3.6);
+  // 右侧两道由高到低的收油折角板
+  const stripeMat = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide });
+  for (let i = 0; i < 2; i++) {
+    const h = 1.5 - i * 0.42;
+    cyl(g, mats.darkMetal, 0.04, 0.05, h, 1.55 + i * 0.55, h / 2 + 0.16, 1.15 - i * 0.5, 0, 0, 0, 6);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.42), stripeMat);
+    board.position.set(1.55 + i * 0.55, h + 0.02, 1.1 - i * 0.5);
+    board.rotation.set(-0.35, 0.55, 0.12);
+    g.add(board);
+  }
+  // 约 3 米宽矮计程棚，向车道挑出一角；棚柱不占停车中心
+  cyl(g, mats.metal, 0.06, 0.07, 2.35, -1.3, 1.33, 0.85, 0, 0, 0, 8);
+  cyl(g, mats.metal, 0.06, 0.07, 2.35, 0.9, 1.33, 0.85, 0, 0, 0, 8);
+  const roof = box(g, mats.rust, 3.3, 0.1, 1.75, -0.15, 2.55, 0.35, -0.12, 0, 0);
+  roof.receiveShadow = true;
+  box(g, mats.metal, 3.3, 0.09, 0.08, -0.15, 2.42, 1.2, -0.12, 0, 0); // 遮雨檐
+  // 棚下横臂与翻片箱（离地约 1.5 米，双面不同图形）
+  tubeBetween(g, mats.metal, [0.9, 2.05, 0.85], [-1.3, 1.95, 0.7], 0.035);
+  box(g, mats.darkMetal, 1.0, 0.82, 0.34, -0.35, 1.5, 0.35);
+  box(g, mats.darkMetal, 1.08, 0.06, 0.42, -0.35, 1.94, 0.35); // 遮雨盖
+  const blankMat = new THREE.MeshStandardMaterial({ map: wornPanelTexture(), roughness: 0.82, metalness: 0.05, side: THREE.DoubleSide });
+  const stripedMat = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide });
+  const flip = new THREE.Group();
+  flip.position.set(-0.35, 1.84, 0.5);
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.56, 0.045), [mats.darkMetal, mats.darkMetal, mats.darkMetal, mats.darkMetal, blankMat, stripedMat]);
+  panel.position.y = -0.28;
+  panel.castShadow = true;
+  flip.add(panel);
+  cyl(flip, mats.metal, 0.025, 0.025, 0.9, 0, 0, 0, 0, 0, Math.PI / 2, 8); // 转轴
+  g.add(flip);
+  // 棚顶短旗：完成后展开
+  const flagPole = cyl(g, mats.wood, 0.02, 0.025, 1.3, 0.75, 2.95, 0.55, 0, 0, 0, 6);
+  flagPole.castShadow = true;
+  const roofFlag = new THREE.Group();
+  roofFlag.position.set(0.75, 3.45, 0.55);
+  const flagGeo = new THREE.PlaneGeometry(0.7, 0.34);
+  flagGeo.translate(0.35, 0, 0);
+  const flagMesh = new THREE.Mesh(flagGeo, new THREE.MeshBasicMaterial({ color: 0xd96b1e, side: THREE.DoubleSide }));
+  roofFlag.add(flagMesh);
+  g.add(roofFlag);
+  // 状态灯
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), lampMat);
+  lamp.position.set(0.9, 2.22, 0.85); g.add(lamp);
+  const glow = makeGlow(0xffb34d, 2.2); glow.position.copy(lamp.position); g.add(glow);
+  const label = makeLabel(); label.sprite.position.set(0.1, 4.35, 0); g.add(label.sprite);
+  const beacon = makeBeacon(0xffcf7a); g.add(beacon);
+  return { group: g, label, beacon, lampMat, glows: [glow], mechanism: { flip, roofFlag } };
+}
+
+// ---------- M02 软沙出碗：顺着管道找到泵站 ----------
+function makeM02() {
+  const g = new THREE.Group();
+  const mats = commonMaterials();
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a2a1a });
+  // 4×3 米撬装泵架与停靠台
+  box(g, mats.concrete, 4.2, 0.14, 3.1, 0, 0.07, 0);
+  box(g, mats.darkMetal, 3.9, 0.2, 0.22, 0, 0.26, 0.95);
+  box(g, mats.darkMetal, 3.9, 0.2, 0.22, 0, 0.26, -0.95);
+  for (const x of [-1.6, 0, 1.6]) box(g, mats.darkMetal, 0.18, 0.16, 1.9, x, 0.24, 0);
+  // 主泵蜗壳与法兰
+  const volute = cyl(g, mats.metal, 0.5, 0.5, 0.42, 0.75, 0.9, 0, Math.PI / 2, 0, 0, 18);
+  volute.castShadow = true;
+  const flange = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 8, 20), mats.darkMetal);
+  flange.position.set(0.75, 0.9, 0.22); g.add(flange);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    cyl(g, mats.metal, 0.028, 0.028, 0.08, 0.75 + Math.cos(a) * 0.4, 0.9 + Math.sin(a) * 0.4, 0.26, Math.PI / 2, 0, 0, 6);
+  }
+  box(g, mats.darkMetal, 0.7, 0.42, 0.6, 0.75, 0.5, 0); // 泵座
+  // 电机与传动护网
+  box(g, mats.rust, 1.15, 0.62, 0.62, -0.85, 0.82, 0);
+  for (let i = 0; i < 4; i++) box(g, mats.metal, 0.04, 0.72, 0.72, -0.1 + i * 0.14, 0.82, 0);
+  box(g, mats.metal, 0.52, 0.05, 0.76, 0.1, 1.2, 0);
+  // 带白色辐条的阀轮（独立旋转组）
+  const wheel = new THREE.Group();
+  wheel.position.set(0.75, 1.5, 0.48);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.045, 8, 20), mats.darkMetal);
+  wheel.add(rim);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.03), mats.white);
+    spoke.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0);
+    spoke.rotation.z = a - Math.PI / 2;
+    wheel.add(spoke);
+  }
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), mats.metal);
+  wheel.add(hub);
+  // 偏心把手
+  const handle = cyl(wheel, mats.rust, 0.025, 0.025, 0.16, 0, 0.34, 0, 0, 0, 0, 6);
+  g.add(wheel);
+  // 大指针压力表
+  const gaugeY = 1.72, gaugeZ = 0.34;
+  const gaugeFace = new THREE.Mesh(new THREE.CircleGeometry(0.24, 22), new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.55, side: THREE.DoubleSide }));
+  gaugeFace.position.set(-0.05, gaugeY, gaugeZ); g.add(gaugeFace);
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.028, 8, 22), mats.darkMetal);
+  bezel.position.set(-0.05, gaugeY, gaugeZ + 0.01); g.add(bezel);
+  const needle = new THREE.Group();
+  needle.position.set(-0.05, gaugeY, gaugeZ + 0.025);
+  needle.rotation.z = -1.1;
+  const needleMesh = box(needle, new THREE.MeshBasicMaterial({ color: 0xff7a3c }), 0.025, 0.17, 0.015, 0, 0.085, 0);
+  g.add(needle);
+  cyl(g, mats.darkMetal, 0.04, 0.04, 0.55, -0.05, gaugeY - 0.42, gaugeZ - 0.05, 0, 0, 0, 8);
+  // 两根露出沙面的弯管，从碗底方向就提示出口
+  const arc1 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 14, Math.PI * 0.55), mats.rust);
+  arc1.position.set(-1.55, 0.75, 0.15); arc1.rotation.set(0, 0.35, -0.2); g.add(arc1);
+  const arc2 = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.065, 8, 14, Math.PI * 0.5), mats.darkMetal);
+  arc2.position.set(1.7, 0.62, -0.25); arc2.rotation.set(0, -0.4, 0.35); g.add(arc2);
+  // 出口反光板：完成后翻面
+  cyl(g, mats.wood, 0.035, 0.04, 1.6, -1.5, 1.05, -0.6, 0, 0, 0, 6);
+  const reflector = new THREE.Group();
+  reflector.position.set(-1.5, 1.55, -0.56);
+  const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.52), new THREE.MeshStandardMaterial({ map: reflectorTexture(), roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide }));
+  reflector.add(panelMesh);
+  reflector.rotation.y = Math.PI * 0.85;
+  g.add(reflector);
+  // 状态灯
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), lampMat);
+  lamp.position.set(-1.5, 1.9, -0.6); g.add(lamp);
+  const glow = makeGlow(0xffb34d, 2.2); glow.position.copy(lamp.position); g.add(glow);
+  const label = makeLabel(); label.sprite.position.set(0, 4.1, 0); g.add(label.sprite);
+  const beacon = makeBeacon(0xffcf7a); g.add(beacon);
+  return { group: g, label, beacon, lampMat, glows: [glow], mechanism: { wheel, needle, reflector } };
+}
+
+// ---------- M03 北杆通电：沿检修线恢复通电 ----------
 function makeNorthPole() {
   const g = new THREE.Group();
-  const concrete = new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 0.95, metalness: 0.02 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0x5d6468, roughness: 0.55, metalness: 0.65 });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x3d4244, roughness: 0.6, metalness: 0.55 });
+  const mats = commonMaterials();
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x4a2c14 });
-  const box = (w, h, d, mat, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-    g.add(m); return m;
-  };
-  // 混凝土基座
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.4, 20), concrete);
+  const shelterLampMat = new THREE.MeshBasicMaterial({ color: 0x3a2414 });
+  // 混凝土基座与独立检修底座
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.4, 20), mats.concrete);
   pad.position.y = 0.2; pad.castShadow = true; pad.receiveShadow = true; g.add(pad);
-  // 主杆与横担
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 11, 12), metal);
-  pole.position.y = 5.7; pole.castShadow = true; g.add(pole);
-  box(3.6, 0.16, 0.16, metal, 0, 10.7, 0);
-  box(2.4, 0.12, 0.12, metal, 0, 9.5, 0);
-  // 三个灯头
-  const lampPositions = [[-1.4, 10.95], [0, 10.95], [1.4, 10.95]];
+  // 11 米主杆
+  cyl(g, mats.metal, 0.16, 0.24, 11, 0, 5.7, 0, 0, 0, 0, 12);
+  // 不对称横担：主臂向一侧伸出，短臂在另一侧低一层
+  box(g, mats.metal, 3.6, 0.16, 0.16, 0.8, 10.7, 0);
+  box(g, mats.metal, 1.5, 0.12, 0.12, -0.55, 9.75, 0);
+  // 绝缘子与横担灯罩
+  const lampPositions = [-0.4, 0.9, 2.2];
   const glows = [];
-  for (const [x, y] of lampPositions) {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), lampMat);
-    bulb.position.set(x, y, 0); g.add(bulb);
-    const glow = makeGlow(0xffe2a8, 3.4);
-    glow.position.set(x, y, 0); g.add(glow); glows.push(glow);
+  for (const x of [-0.9, 0.5, 1.5, 2.3]) {
+    cyl(g, mats.ceramic, 0.07, 0.09, 0.26, x, 10.95, 0, 0, 0, 0, 8);
+    cyl(g, mats.ceramic, 0.05, 0.07, 0.16, x, 11.15, 0, 0, 0, 0, 8);
   }
-  // 变压器、配电箱与阀门轮
-  box(1.8, 2.0, 1.3, darkMetal, 1.8, 1.4, 0.2);
-  box(0.9, 1.25, 0.55, metal, -1.5, 0.95, 0.5);
-  for (let i = 0; i < 4; i++) box(0.08, 1.5, 0.9, metal, 0.78 + i * 0.17, 1.4, 0.2);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 8, 18), metal);
-  wheel.position.set(-1.5, 1.15, 0.83); g.add(wheel);
+  for (const x of lampPositions) {
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.22, 12, 1, true), mats.darkMetal);
+    shade.position.set(x, 10.88, 0); g.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8), lampMat);
+    bulb.position.set(x, 10.75, 0); g.add(bulb);
+    const glow = makeGlow(0xffe2a8, 3.4);
+    glow.position.set(x, 10.72, 0); g.add(glow); glows.push(glow);
+  }
+  // 接入柜转向停车带一侧（独立检修底座 + 柜门 + 散热格栅 + 接线）
+  const cab = new THREE.Group();
+  cab.position.set(1.45, 0, -0.65);
+  cab.rotation.y = -0.6;
+  box(cab, mats.concrete, 1.9, 0.26, 1.45, 0, 0.13, 0);
+  box(cab, mats.darkMetal, 1.25, 1.85, 0.85, 0, 1.22, 0);
+  box(cab, mats.metal, 1.08, 1.62, 0.05, 0, 1.22, 0.45); // 柜门
+  for (let i = 0; i < 5; i++) box(cab, mats.rust, 0.7, 0.05, 0.04, 0, 0.62 + i * 0.12, 0.49);
+  for (const [x, y] of [[-0.5, 0.45], [0.5, 0.45], [-0.5, 1.98], [0.5, 1.98]]) {
+    cyl(cab, mats.metal, 0.035, 0.035, 0.05, x, y, 0.47, Math.PI / 2, 0, 0, 6);
+  }
+  // 带实体辐条、偏心把手与机械限位的手轮
+  const wheel = new THREE.Group();
+  wheel.position.set(-0.18, 1.32, 0.56);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 8, 20), mats.metal);
+  wheel.add(rim);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.56, 0.035), mats.metal);
+    spoke.rotation.z = a; wheel.add(spoke);
+  }
+  wheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), mats.darkMetal));
+  cyl(wheel, mats.rust, 0.022, 0.022, 0.17, 0.22, 0.22, 0.07, Math.PI / 2, 0, 0, 6); // 偏心把手
+  cab.add(wheel);
+  box(cab, mats.rust, 0.09, 0.26, 0.12, 0.36, 0.98, 0.54); // 机械限位
+  // 连杆与外露开合指示片
   const leverPivot = new THREE.Group();
-  leverPivot.position.set(-1.5, 1.15, 0.86);
-  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.07), metal);
-  lever.position.set(0.18, 0.18, 0); lever.castShadow = true;
-  leverPivot.add(lever); leverPivot.rotation.z = 0.2; g.add(leverPivot);
+  leverPivot.position.set(0.1, 1.0, 0.53);
+  box(leverPivot, mats.metal, 0.055, 0.42, 0.055, 0, 0.18, 0, 0, 0, 0.25);
+  cab.add(leverPivot);
+  const indicator = new THREE.Group();
+  indicator.position.set(0.42, 1.58, 0.54);
+  indicator.rotation.z = -0.55;
+  box(indicator, mats.white, 0.16, 0.34, 0.03, 0, 0, 0);
+  box(indicator, mats.orange, 0.16, 0.14, 0.035, 0, 0.1, 0);
+  cab.add(indicator);
+  g.add(cab);
+  // 布线：从柜体沿横担下引线，并延续到停车棚
+  tubeBetween(g, mats.rubber, [1.0, 1.9, -0.55], [0.8, 10.5, 0], 0.028);
+  tubeBetween(g, mats.rubber, [0.3, 1.85, -0.35], [0.4, 9.55, 0], 0.024);
+  for (const x of [1.0, 2.2]) cyl(g, mats.metal, 0.035, 0.035, 0.16, x, 10.78, 0, 0, 0, 0, 6); // 电缆卡箍
+  // 停车棚：棚灯夜里照亮停车位，即使皮卡已开走也照亮空车位
+  const shelter = new THREE.Group();
+  shelter.position.set(2.55, 0, -1.35);
+  for (const [x, z] of [[-1.25, -0.85], [1.25, -0.85], [-1.25, 0.85], [1.25, 0.85]]) {
+    cyl(shelter, mats.metal, 0.055, 0.065, 2.5, x, 1.35, z, 0, 0, 0, 8);
+  }
+  box(shelter, mats.rust, 3.1, 0.1, 2.3, 0, 2.62, 0, -0.08, 0, 0);
+  box(shelter, mats.metal, 3.1, 0.08, 0.07, 0, 2.48, 1.15, -0.08, 0, 0);
+  const shelterLamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), shelterLampMat);
+  shelterLamp.position.set(0, 2.36, 0.2); shelter.add(shelterLamp);
+  const shelterLight = new THREE.PointLight(0xffe2a8, 0, 42, 2);
+  shelterLight.position.set(0, 2.2, 0.2); shelter.add(shelterLight);
+  g.add(shelter);
+  tubeBetween(g, mats.rubber, [1.45, 1.9, -0.65], [2.55, 2.5, -1.35], 0.026);
   // 顶部点光只在通电后开启
   const point = new THREE.PointLight(0xffe2a8, 0, 90, 2);
   point.position.set(0, 10.2, 0); g.add(point);
   const label = makeLabel();
-  label.sprite.position.set(0, 6.3, 0);
+  label.sprite.position.set(0, 6.2, 0);
   g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a);
   g.add(beacon);
-  // 灯杆上的一圈反光条，帮助在白天辨认
+  // 灯杆反光条，帮助白天辨认
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xe06a1c, roughness: 0.6, metalness: 0.2 });
   for (const y of [2.4, 4.4, 6.4]) {
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.18, 12), stripeMat);
     ring.position.y = y; g.add(ring);
   }
-  return { group: g, label, beacon, lampMat, point, glows, mechanism: { wheel, leverPivot } };
+  return {
+    group: g, label, beacon, lampMat, shelterLampMat, shelterLight, point, glows,
+    mechanism: { wheel, leverPivot, indicator },
+  };
 }
 
+// ---------- 其余站点的通用现场牌（待 C1 继续替换为逐点资产） ----------
 function makeSiteProp(m) {
   const g = new THREE.Group();
-  const concrete = new THREE.MeshStandardMaterial({ color: 0x777065, roughness: 0.95, metalness: 0.02 });
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x6a5a46, roughness: 0.82, metalness: 0.25 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x3d3f40, roughness: 0.7, metalness: 0.4 });
+  const mats = commonMaterials();
+  const postMat = mats.wood;
+  const darkMat = mats.darkMetal;
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x5a2a1a });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 3.6), concrete);
-  base.position.y = 0.11; base.receiveShadow = true; g.add(base);
+  box(g, mats.concrete, 3.6, 0.22, 3.6, 0, 0.11, 0);
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.7, 8), postMat);
   post.position.y = 1.5; post.castShadow = true; g.add(post);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8), lampMat);
@@ -177,20 +491,7 @@ function makeSiteProp(m) {
   // 现场的差异化轮廓与可驱动机构
   const kind = m.nodeType || 'normal';
   let mechanism = {};
-  if (m.id === 'M02') {
-    // 碗地抽水/机械装置：小泵体与阀门
-    const pump = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.7), darkMat);
-    pump.position.set(1.1, 0.65, 0.1); pump.castShadow = true; g.add(pump);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 8, 16), postMat);
-    wheel.position.set(1.1, 1.1, 0.48); g.add(wheel);
-    const gauge = new THREE.Mesh(new THREE.CircleGeometry(0.17, 18), new THREE.MeshBasicMaterial({ color: 0xd9c2a0, side: THREE.DoubleSide }));
-    gauge.position.set(1.1, 1.5, 0.49); g.add(gauge);
-    const needle = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.14, 0.015), new THREE.MeshBasicMaterial({ color: 0xff7a3c }));
-    needle.geometry.translate(0, 0.07, 0); needle.position.set(1.1, 1.5, 0.51); needle.rotation.z = -1.1; g.add(needle);
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 8), darkMat);
-    pipe.rotation.z = Math.PI / 2; pipe.position.set(1.8, 0.45, 0); g.add(pipe);
-    mechanism = { wheel, needle };
-  } else if (kind === 'facility') {
+  if (kind === 'facility') {
     // 设施点：工具柜 + 短桅杆
     const cab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.35, 0.7), darkMat);
     cab.position.set(-1.1, 0.85, 0.1); cab.castShadow = true; g.add(cab);
@@ -198,20 +499,8 @@ function makeSiteProp(m) {
     mast.position.set(-1.1, 2.85, 0.1); g.add(mast);
   } else {
     // 普通站点：两面小旗，形成可辨认的剪影
-    for (const side of [-1, 1]) {
-      const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 3.4, 6), postMat);
-      flagPole.position.set(side * 1.15, 1.8, 0); g.add(flagPole);
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), new THREE.MeshBasicMaterial({ color: 0xd96b1e, side: THREE.DoubleSide }));
-      flag.position.set(side * 1.15 + 0.33, 3.25, 0); g.add(flag);
-    }
-    if (m.id === 'M01') {
-      // 试跑翻片箱：停车推进时翻片落下，完成后面板转平。
-      const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 0.4), darkMat);
-      cabinet.position.set(-1.3, 0.58, 0.18); cabinet.castShadow = true; g.add(cabinet);
-      const flip = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.52), new THREE.MeshStandardMaterial({ color: 0xd96b1e, roughness: 0.72, metalness: 0.12, side: THREE.DoubleSide }));
-      flip.position.set(-1.3, 1.14, 0.42); g.add(flip);
-      mechanism = { flip };
-    }
+    makeFlagPole(g, mats, -1.15, 0, 3.2);
+    makeFlagPole(g, mats, 1.15, 0, 3.2);
   }
   const beacon = makeBeacon(0xffcf7a);
   g.add(beacon);
@@ -227,7 +516,7 @@ export function createWorldProps({ scene, terrainData, missions }) {
     const point = m.interaction?.point || m.position;
     if (!point) continue;
     const isNorthPole = m.id === 'M03';
-    const built = isNorthPole ? makeNorthPole() : makeSiteProp(m);
+    const built = isNorthPole ? makeNorthPole() : (m.id === 'M01' ? makeM01() : (m.id === 'M02' ? makeM02() : makeSiteProp(m)));
     const y = terrainData.height(point.x, point.z);
     built.group.position.set(point.x, y + 0.04, point.z);
     root.add(built.group);
@@ -247,8 +536,14 @@ export function createWorldProps({ scene, terrainData, missions }) {
     const mech = p.mechanism || {};
     if (mech.wheel) mech.wheel.rotation.z = pr * Math.PI * 2;
     if (mech.leverPivot) mech.leverPivot.rotation.z = 0.2 + pr * Math.PI * 0.75;
-    if (mech.flip) mech.flip.rotation.x = -pr * Math.PI * 0.5;
+    if (mech.flip) mech.flip.rotation.x = -pr * Math.PI;
     if (mech.needle) mech.needle.rotation.z = -1.1 + pr * 2.2;
+    if (mech.reflector) mech.reflector.rotation.y = (1 - pr) * Math.PI * 0.85;
+    if (mech.indicator) mech.indicator.rotation.z = -0.55 + pr * 1.1;
+    if (mech.roofFlag) {
+      mech.roofFlag.scale.x = 0.15 + 0.85 * pr;
+      mech.roofFlag.rotation.y = (1 - pr) * 1.1;
+    }
     p.mechanismProgress = pr;
   }
   function setProgress(missionId, progress) {
@@ -286,6 +581,8 @@ export function createWorldProps({ scene, terrainData, missions }) {
         const powered = done;
         p.lampMat.color.setHex(powered ? 0xfff2b8 : 0x4a2c14);
         p.point.intensity = powered ? 80 : 0;
+        if (p.shelterLampMat) p.shelterLampMat.color.setHex(powered ? 0xfff2b8 : 0x3a2414);
+        if (p.shelterLight) p.shelterLight.intensity = powered ? 45 : 0;
         p.beacon.material.color.setHex(powered ? 0xffe2a8 : 0xffcf7a);
         p.beacon.visible = !powered && !hidden;
         for (const gl of p.glows) { gl.visible = powered; gl.material.opacity = powered ? 0.85 : 0; }

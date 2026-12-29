@@ -117,6 +117,8 @@ export class Menu {
     this.capture = null;
     this.focusIndex = 0;
     this._pending = null;
+    this._dialog = null;
+    this._recordId = null;
     this._status = '';
     addEventListener('keydown', (e) => this._onKey(e), true);
   }
@@ -133,12 +135,12 @@ export class Menu {
     head.append(el('div', 'menu-crumb', this.page === 'root' ? fmt('暂停菜单') : this._pageTitle(this.page)));
     const close = el('button', 'menu-close', fmt('继续'));
     close.type = 'button';
-    close.onclick = () => { this._sound('back'); this.toggle(false); };
+    close.onclick = () => { this._sound('back'); this._closeDialog(true); this.toggle(false); };
     head.append(close);
     panel.append(head);
 
     const page = el('div', 'menu-page show');
-    page.append(this._buildPage(this.page));
+    page.append(this._dialog ? this._buildDialog() : this._buildPage(this.page));
     panel.append(page);
     r.append(panel);
     this.pageEl = page;
@@ -161,7 +163,50 @@ export class Menu {
     this.page = page;
     this.focusIndex = 0;
     this._pending = null;
+    this._dialog = null;
+    this._recordId = null;
     this._render();
+  }
+
+  // 独立确认对话框：显示槽号、进度与最近保存时间，默认焦点落在“取消”，Esc 也先取消。
+  _confirmDialog({ title, lines = [], confirmLabel = fmt('确认'), danger = false, onConfirm }) {
+    this._dialog = { title, lines, confirmLabel, danger, onConfirm };
+    this.focusIndex = 0;
+    this._pending = null;
+    this._render();
+  }
+
+  _closeDialog(silent = false) {
+    if (!this._dialog) return false;
+    this._dialog = null;
+    this.focusIndex = 0;
+    if (!silent) { this._sound('back'); this._render(); }
+    return true;
+  }
+
+  _buildDialog() {
+    const d = this._dialog;
+    const box = el('div', 'menu-dialog');
+    box.append(el('h3', 'menu-section', d.title));
+    for (const line of d.lines) box.append(el('div', 'menu-note', line));
+    const row = el('div', 'menu-actions');
+    const ctl = el('div', 'menu-ctl');
+    const cancel = el('button', 'menu-opt menu-dialog-cancel', fmt('取消'));
+    cancel.type = 'button';
+    cancel.onclick = () => this._closeDialog();
+    const ok = el('button', 'menu-opt' + (d.danger ? ' menu-dialog-danger' : ''), d.confirmLabel);
+    ok.type = 'button';
+    ok.onclick = () => {
+      const fn = d.onConfirm;
+      this._dialog = null;
+      this._sound('confirm');
+      fn?.();
+    };
+    ctl.append(cancel, ok);
+    row.append(ctl);
+    box.append(row);
+    box.append(el('div', 'menu-note', fmt('默认焦点在“取消”；确认后才会执行。')));
+    return box;
   }
 
   // 从标题页或主程序直接打开指定菜单页
@@ -238,15 +283,22 @@ export class Menu {
       for (const m of items) {
         const done = m.status === 'completed';
         const sub = done
-          ? fmt('已完成')
+          ? fmt('已完成 · 查看现场记录')
           : (m.tracked ? `${fmt('当前追踪')} · ${fmt('取消追踪')}` : `${fmt('可追踪')} · ${fmt('追踪此任务')}`);
         const b = this._listButton(m.title, sub, () => {
+          if (done) { this._recordId = this._recordId === m.id ? null : m.id; this._sound('confirm'); this._render(); return; }
           if (m.tracked) this.api.untrackMission?.(m.id); else this.api.trackMission?.(m.id);
           this._render();
-        }, { disabled: done });
+        });
         if (m.tracked) b.classList.add('on');
+        if (done && this._recordId === m.id) b.classList.add('on');
         list.append(b);
-        if (m.objective) list.append(el('div', 'menu-note', m.objective));
+        if (done && this._recordId === m.id) {
+          const rec = this.api.getMissionRecord?.(m.id);
+          list.append(el('div', 'menu-note', rec?.body || m.objective || fmt('既有记录')));
+          if (rec?.completedAt) list.append(el('div', 'menu-note', fmt('完成时间：{time}', { time: formatTimestamp(rec.completedAt) })));
+          list.append(el('div', 'menu-note', fmt('只读现场记录；不可重新接取。')));
+        } else if (!done && m.objective) list.append(el('div', 'menu-note', m.objective));
       }
       box.append(list);
     }
@@ -291,20 +343,44 @@ export class Menu {
     return box;
   }
 
+  _slotSummaryLines(s) {
+    const lines = [fmt('存档 {n}{current}', { n: s.slot, current: s.slot === this.api.getActiveSlot?.() ? fmt('（当前）') : '' })];
+    if (s.ok && s.summary) {
+      lines.push(fmt('主线 {done}/{total} · 皮卡：{status} · 当前车辆：{vehicle}', {
+        done: s.summary.mainCompleted, total: s.summary.mainTotal,
+        status: s.summary.pickupUnlocked ? fmt('已解锁') : fmt('未解锁'),
+        vehicle: s.summary.currentVehicle === 'pickup' ? fmt('四驱越野皮卡') : fmt('沙地车'),
+      }));
+      lines.push(fmt('游玩时间：{time} · 最后保存：{time2}', {
+        time: formatPlayTime(s.summary.playTimeSec), time2: formatTimestamp(s.summary.savedAt),
+      }));
+    } else if (s.empty) lines.push(fmt('空存档'));
+    else lines.push(s.reason === 'save.incompatible' ? fmt('存档版本较新，已安全暂停保存') : fmt('存档无法读取，已安全暂停保存'));
+    return lines;
+  }
+
   _savesPage() {
     const box = el('div');
     const slots = this.api.getSaveSlots?.() || [];
     const active = this.api.getActiveSlot?.() ?? null;
+    const status = this.api.getSaveStatus?.() || {};
+    if (status.lastSaveAt) box.append(el('div', 'menu-note', fmt('当前会话最近成功保存：{time}', { time: formatTimestamp(status.lastSaveAt) })));
+    if (status.readOnly) box.append(el('div', 'menu-note', fmt('当前会话为只读：{reason}。请重新载入游戏后再保存。', { reason: status.readOnlyReason || fmt('其他窗口修改了存档') })));
+    if (slots.length === 0) {
+      box.append(el('div', 'menu-note', fmt('没有可用存档槽')));
+      return box;
+    }
     for (const s of slots) {
       const row = el('div', 'menu-slot');
       const info = el('div', 'menu-slot-info');
-      info.append(el('strong', '', fmt('存档 {n}', { n: s.slot }) + (s.slot === active ? ` · ${fmt('已保存')}` : '')));
+      info.append(el('strong', '', fmt('存档 {n}', { n: s.slot }) + (s.slot === active ? ` · ${fmt('当前')}` : '')));
       if (s.ok && s.summary) {
         info.append(el('small', '', fmt('主线 {done}/{total}', { done: s.summary.mainCompleted, total: s.summary.mainTotal })));
         info.append(el('small', '', fmt('皮卡：{status}', { status: s.summary.pickupUnlocked ? fmt('已解锁') : fmt('未解锁') })));
         info.append(el('small', '', fmt('当前车辆：{vehicle}', { vehicle: s.summary.currentVehicle === 'pickup' ? fmt('四驱越野皮卡') : fmt('沙地车') })));
         info.append(el('small', '', fmt('游玩时间：{time}', { time: formatPlayTime(s.summary.playTimeSec) })));
         info.append(el('small', '', fmt('最后保存：{time}', { time: formatTimestamp(s.summary.savedAt) })));
+        if (s.summary.recovered) info.append(el('small', '', fmt('已从备用副本恢复')));
       } else if (s.empty) {
         info.append(el('small', '', fmt('空存档')));
       } else {
@@ -315,7 +391,23 @@ export class Menu {
       const ctl = el('div', 'menu-ctl');
       const newBtn = el('button', 'menu-opt', fmt('新建游戏'));
       newBtn.type = 'button';
-      newBtn.onclick = () => this._confirm(newBtn, s.ok && !s.empty ? fmt('覆盖此存档？') : fmt('确认'), () => { this.api.newGame?.(s.slot); });
+      newBtn.onclick = () => {
+        if (s.ok && !s.empty) {
+          this._confirmDialog({
+            title: fmt('覆盖存档 {n} 并新建游戏？', { n: s.slot }),
+            lines: [
+              ...this._slotSummaryLines(s),
+              s.slot === active ? fmt('此存档正在使用；确认后将重新载入游戏。') : fmt('确认后将切换到该存档并重新载入游戏。'),
+              fmt('新进度写入成功前，旧存档仍保留为备用副本。'),
+            ],
+            confirmLabel: fmt('确认新建'),
+            danger: true,
+            onConfirm: () => { this.api.newGame?.(s.slot); },
+          });
+        } else {
+          this.api.newGame?.(s.slot);
+        }
+      };
       const loadBtn = el('button', 'menu-opt', fmt('读取'));
       loadBtn.type = 'button';
       loadBtn.disabled = !(s.ok && !s.empty);
@@ -323,12 +415,86 @@ export class Menu {
       const resetBtn = el('button', 'menu-opt', fmt('重置'));
       resetBtn.type = 'button';
       resetBtn.disabled = s.empty;
-      resetBtn.onclick = () => this._confirm(resetBtn, fmt('重置此存档？重置后任务与探索进度将清空。'), () => { this.api.resetSlot?.(s.slot); this._render(); });
-      ctl.append(newBtn, loadBtn, resetBtn);
+      resetBtn.onclick = () => {
+        this._confirmDialog({
+          title: fmt('重置存档 {n}？', { n: s.slot }),
+          lines: [
+            ...this._slotSummaryLines(s),
+            fmt('重置会清空此存档的全部任务、探索与车辆进度，且无法恢复。'),
+            s.slot === active ? fmt('此存档正在使用；确认后将返回标题页。') : fmt('其他存档不受影响。'),
+          ],
+          confirmLabel: fmt('确认重置'),
+          danger: true,
+          onConfirm: () => { this.api.resetSlot?.(s.slot); },
+        });
+      };
+      // 本地备份导出：只导出规范化后的存档 JSON，不上传任何位置。
+      const exportBtn = el('button', 'menu-opt', fmt('导出备份'));
+      exportBtn.type = 'button';
+      exportBtn.disabled = !(s.ok && !s.empty);
+      exportBtn.onclick = () => {
+        const text = this.api.exportSlot?.(s.slot);
+        if (!text) { this._sound('back'); return; }
+        try {
+          const blob = new Blob([text], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `glamis-save-slot-${s.slot}-${new Date().toISOString().slice(0, 10)}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          this._sound('confirm');
+        } catch { /* 浏览器不支持下载时忽略 */ }
+      };
+      // 本地备份导入：先解析预览（槽号、进度、保存时间），确认后才写入。
+      const importInput = document.createElement('input');
+      importInput.type = 'file';
+      importInput.accept = '.json,application/json';
+      importInput.style.display = 'none';
+      importInput.onchange = async () => {
+        const file = importInput.files?.[0];
+        importInput.value = '';
+        if (!file) return;
+        let text = '';
+        try { text = await file.text(); } catch { text = ''; }
+        const preview = this.api.previewImportText?.(text);
+        if (!preview?.ok) {
+          this._confirmDialog({
+            title: fmt('无法导入此文件'),
+            lines: [fmt('文件不是有效的格拉米斯存档，或使用了更新版本，未写入任何槽位。')],
+            confirmLabel: fmt('知道了'),
+            onConfirm: () => {},
+          });
+          return;
+        }
+        const sm = preview.summary;
+        this._confirmDialog({
+          title: fmt('导入到存档 {n}？', { n: s.slot }),
+          lines: [
+            ...this._slotSummaryLines(s),
+            fmt('待导入备份：主线 {done}/{total} · 车辆：{vehicle} · 游玩 {time} · 保存于 {savedAt}', {
+              done: sm.mainCompleted, total: sm.mainTotal,
+              vehicle: sm.currentVehicle === 'pickup' ? fmt('四驱越野皮卡') : fmt('沙地车'),
+              time: formatPlayTime(sm.playTimeSec), savedAt: formatTimestamp(sm.savedAt),
+            }),
+            ...(preview.warnings?.length ? [fmt('备份中有 {n} 处无效字段，已按兼容规则清理。', { n: preview.warnings.length })] : []),
+            fmt('导入会替换该槽位；写入成功前旧存档仍保留为备用副本。'),
+          ],
+          confirmLabel: fmt('确认导入'),
+          danger: true,
+          onConfirm: () => { this.api.importSlotText?.(s.slot, text); this._render(); },
+        });
+      };
+      const importBtn = el('button', 'menu-opt', fmt('导入备份'));
+      importBtn.type = 'button';
+      importBtn.onclick = () => importInput.click();
+      row.append(importInput);
+      ctl.append(newBtn, loadBtn, resetBtn, exportBtn, importBtn);
       row.append(ctl);
       box.append(row);
     }
-    box.append(el('div', 'menu-note', fmt('没有可用存档槽')));
+    box.append(el('div', 'menu-note', fmt('存档保存在当前浏览器的本地存储中，按协议、主机与端口隔离；请固定使用同一启动地址。')));
     return box;
   }
 
@@ -552,6 +718,7 @@ export class Menu {
   }
 
   _back() {
+    if (this._dialog) { this._closeDialog(); return; }
     this._sound('back');
     if (this.page === 'root') { this.toggle(false); return; }
     this._goto('root');
@@ -612,11 +779,12 @@ export class Menu {
     const next = force ?? !this.open;
     if (next === this.open) return this.open;
     this.open = next;
-    if (!this.open) { this._stopCapture(); this._clearPending(); }
+    if (!this.open) { this._stopCapture(); this._clearPending(); this._dialog = null; }
     this.root.classList.toggle('open', this.open);
     if (this.open) {
       this.page = 'root';
       this.focusIndex = 0;
+      this._recordId = null;
       this._render();
     }
     return this.open;

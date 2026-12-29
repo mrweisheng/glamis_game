@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { fmt } from './text.js';
 import { DRIVE_MODE } from './drive-mode.js';
-import { PARKING_STATE } from './parking-interaction.js';
+import { PARKING_STATE, PARKING_REASON } from './parking-interaction.js';
+import { groundSpeedKmh } from './speed.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +50,10 @@ export function createHudController({ hud, radar, settings, missions, parking, v
       hud.setInteraction(null);
     } else if (ps.state === PARKING_STATE.TOO_FAST) {
       const max = ps.target.startSpeedKmh ?? (ps.target.immediate ? ps.target.stopSpeedKmh : ps.target.cancelSpeedKmh);
-      hud.setInteraction({ text: fmt('停稳后可操作'), sub: fmt('减速到 {max} km/h 以下再按', { max }), showBar: false });
+      const sub = ps.reason === PARKING_REASON.AIRBORNE
+        ? fmt('车辆落地后再操作')
+        : fmt('减速到 {max} km/h 以下再按', { max });
+      hud.setInteraction({ text: fmt('停稳后可操作'), sub, showBar: false });
     } else if (ps.state === PARKING_STATE.READY) {
       hud.setInteraction({ text: fmt('{key} {action}', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: fmt('移动车辆将取消'), showBar: false });
     } else {
@@ -64,7 +68,8 @@ export function createHudController({ hud, radar, settings, missions, parking, v
   }
 
   function updateFrameHud(dt, car, bots) {
-    $('speed').textContent = Math.round(Math.abs(car.forwardSpeed) * 3.6);
+    // 与停车/四驱判断共用同一份地面水平速率读数，横滑不会被纵向速度掩盖。
+    $('speed').textContent = Math.round(groundSpeedKmh(car));
     $('gear').textContent = (car.gear === -1 ? 'R' : car.gear === 0 ? 'N' : car.gear) + (car.autoTrans ? '' : 'M');
     $('rpmbar').style.width = Math.min(100, car.rpm / 7500 * 100) + '%';
     $('rpmbar').style.background = car.rpm > 7000 ? '#ff3b30' : '#ffb000';

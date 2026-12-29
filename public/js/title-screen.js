@@ -1,16 +1,24 @@
 // 标题页：继续游戏、存档摘要、进入存档槽；游戏世界在标题页背后预加载，但不推进物理。
+// 空槽显示“开始游戏”，有档“继续游戏”，损坏或未来版本“查看存档”（只打开存档页，不直接进入世界）。
 import { fmt } from './text.js';
 
-export function createTitleScreen({ root, getSummary, onContinue, onSaves, onSound }) {
+export function createTitleScreen({ root, getState, getSummary, onContinue, onSaves, onSound }) {
   const slotEl = document.getElementById('title-slot');
   const continueBtn = document.getElementById('title-continue');
   const savesBtn = document.getElementById('title-saves');
   let open = false;
 
+  function resolveState() {
+    if (typeof getState === 'function') return getState() || {};
+    return { label: fmt('继续游戏'), summary: getSummary?.() || '' };
+  }
+
   function refreshSummary() {
-    const text = getSummary?.() || '';
+    const state = resolveState();
+    const text = state.summary || '';
     slotEl.textContent = text;
     slotEl.classList.toggle('hidden', !text);
+    if (continueBtn && state.label) continueBtn.textContent = state.label;
   }
 
   function show() {
@@ -28,14 +36,23 @@ export function createTitleScreen({ root, getSummary, onContinue, onSaves, onSou
 
   function sound(kind) { onSound?.(kind); }
 
-  continueBtn?.addEventListener('click', () => {
+  function primaryAction() {
+    const state = resolveState();
+    // 损坏 / 未来版本存档：不把默认世界直接写回损坏档，先进入存档页查看与处理。
+    if (state.mode === 'saves') {
+      sound('confirm');
+      onSaves?.();
+      return;
+    }
     sound('confirm');
     hide();
     onContinue?.();
-  });
+  }
+
+  continueBtn?.addEventListener('click', primaryAction);
   savesBtn?.addEventListener('click', () => {
     sound('confirm');
-    hide();
+    // 从标题进入存档页不关闭标题；关闭菜单后仍回到标题，世界保持暂停且不启用自动保存。
     onSaves?.();
   });
 
@@ -45,7 +62,7 @@ export function createTitleScreen({ root, getSummary, onContinue, onSaves, onSou
     if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
       e.stopPropagation();
-      continueBtn?.click();
+      primaryAction();
     }
   }, true);
 

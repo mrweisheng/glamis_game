@@ -40,7 +40,10 @@ export class MapView {
     this.dragging = false;
     this._last = null;
     this.view = null;
+    this._recordId = null;
+    this.focusArea = 'side';
     this._bindCanvas();
+    this.side?.addEventListener('pointerdown', () => { this.focusArea = 'side'; });
   }
 
   isOpen() { return this.isOpenFlag; }
@@ -55,6 +58,8 @@ export class MapView {
     this.focusIndex = 0;
     this.groupIndex = 0;
     this._focusKey = null;
+    this._recordId = null;
+    this.focusArea = 'side';
     this._needCenter = true;
     this.render();
   }
@@ -79,6 +84,7 @@ export class MapView {
     if (!cv) return;
     cv.addEventListener('pointerdown', (e) => {
       if (!this.isOpenFlag) return;
+      this.focusArea = 'canvas';
       this.dragging = true;
       this._last = [e.clientX, e.clientY];
       cv.classList.add('dragging');
@@ -144,10 +150,22 @@ export class MapView {
     this._draw(this.getState());
   }
 
+  // 首次打开：优先把当前车与追踪目标同时纳入视野，没有追踪目标时才只聚焦当前车。
   _centerOnCurrent(state) {
     const cur = state?.vehicles?.find((v) => v.current);
-    if (cur) { this.centerX = cur.x; this.centerZ = cur.z; }
-    this.zoom = 4;
+    const tracked = state?.missions?.find((m) => m.tracked);
+    const tp = tracked ? (tracked.objectivePoint || tracked.position) : null;
+    if (cur && tp) {
+      const minX = Math.min(cur.x, tp.x), maxX = Math.max(cur.x, tp.x);
+      const minZ = Math.min(cur.z, tp.z), maxZ = Math.max(cur.z, tp.z);
+      const span = Math.max(900, maxX - minX, maxZ - minZ) * 1.5;
+      this.centerX = (minX + maxX) / 2;
+      this.centerZ = (minZ + maxZ) / 2;
+      this.zoom = clamp(EXPLORATION.worldSize / span, MIN_ZOOM, 12);
+    } else if (cur) {
+      this.centerX = cur.x; this.centerZ = cur.z;
+      this.zoom = 4;
+    }
     this._clampCenter();
     this._needCenter = false;
   }
@@ -193,23 +211,42 @@ export class MapView {
       const start = this.focusables.length;
       const buttons = [];
       for (const m of group.items) {
+        const done = m.status === MISSION_STATUS.COMPLETED;
         const b = el('button', 'map-item');
         b.type = 'button';
         b.dataset.focusKey = `mission:${m.id}`;
         b.append(el('strong', '', m.title));
-        b.append(el('small', '', m.tracked ? fmt('当前追踪') : (m.status === MISSION_STATUS.COMPLETED ? fmt('已完成') : fmt('可追踪'))));
-        if (m.landmark) b.append(el('small', '', fmt('地标：{name}', { name: m.landmark })));
-        if (m.status !== MISSION_STATUS.COMPLETED) {
+        b.append(el('small', '', m.tracked ? fmt('当前追踪') : (done ? fmt('已完成 · 查看现场记录') : fmt('可追踪'))));
+        if (m.landmark && !done) b.append(el('small', '', fmt('地标：{name}', { name: m.landmark })));
+        if (!done) {
           b.onclick = () => {
             this._focusKey = `mission:${m.id}`;
+            this.focusArea = 'side';
             state.onTrack?.(m.id);
             const next = this.getState();
             if (next) { this._buildSide(next); this._draw(next); }
           };
         } else {
-          b.disabled = true;
+          // 已完成点只读：点击展开现场记录，不可重新接取。
+          if (this._recordId === m.id) b.classList.add('tracked');
+          b.onclick = () => {
+            this._focusKey = `mission:${m.id}`;
+            this.focusArea = 'side';
+            this._recordId = this._recordId === m.id ? null : m.id;
+            this._sound('confirm');
+            const next = this.getState();
+            if (next) { this._buildSide(next); this._draw(next); }
+          };
         }
         side.append(b);
+        if (done && this._recordId === m.id) {
+          const rec = el('div', 'map-record');
+          rec.append(el('strong', '', fmt('现场记录')));
+          rec.append(el('div', '', m.recordText || m.objective || fmt('既有记录')));
+          if (Number.isFinite(m.completedAt)) rec.append(el('small', '', fmt('完成时间：{time}', { time: new Date(m.completedAt).toLocaleString('zh-CN', { hour12: false }) })));
+          rec.append(el('small', '', fmt('只读记录；不可重新接取。')));
+          side.append(rec);
+        }
         buttons.push(b);
         this.focusables.push(b);
       }
@@ -225,6 +262,7 @@ export class MapView {
       b.dataset.focusKey = `vehicle:${v.id}`;
       b.append(el('strong', '', v.name));
       b.append(el('small', '', v.current ? fmt('当前车辆') : (v.unlocked ? fmt('切换车辆') : fmt('皮卡未解锁'))));
+      if (v.known && Number.isFinite(v.x) && Number.isFinite(v.z)) b.append(el('small', '', fmt('位置 {x}, {z}{mode}', { x: Math.round(v.x), z: Math.round(v.z), mode: v.driveMode ? ` · ${v.driveMode}` : '' })));
       if (v.driveMode) b.append(el('small', '', v.driveMode));
       if (!v.unlocked) {
         b.disabled = true;
@@ -251,8 +289,9 @@ export class MapView {
 
     if (previousKey) this._focusKey = previousKey;
     if (!this._focusKey && tracked) this._focusKey = `mission:${tracked.id}`;
-    this._applyFocus();
-    side.append(el('div', 'menu-note', fmt('滚轮缩放 · 拖动平移 · 方向键移动焦点 · Enter 追踪或切车 · Esc 返回')));
+    if (this.focusArea === 'side') this._applyFocus();
+    side.append(el('div', 'menu-note', fmt('滚轮缩放 · 拖动平移 · 方向键移动焦点 · Enter 追踪/切车/看记录 · Tab 切换侧栏与画布焦点 · Esc 返回')));
+    if (this.focusArea === 'canvas') side.append(el('div', 'menu-note', fmt('画布焦点：方向键平移 · 加减缩放 · Home 回到当前车 · Tab 返回侧栏')));
   }
 
   _applyFocus() {
@@ -312,9 +351,52 @@ export class MapView {
     if (target && !target.disabled) { this._sound('confirm'); target.click(); }
   }
 
+  _panBy(dx, dz) {
+    const span = EXPLORATION.worldSize / this.zoom;
+    this.centerX += dx * span * 0.12;
+    this.centerZ += dz * span * 0.12;
+    this._clampCenter();
+    const st = this.getState();
+    if (st) this._draw(st);
+  }
+
+  _currentHome() {
+    const st = this.getState();
+    if (!st) return;
+    this._centerOnCurrent(st);
+    this._needCenter = false;
+    this._draw(st);
+  }
+
   // 返回 true 表示按键已被地图消费。
   handleKey(e) {
     if (!this.isOpenFlag) return false;
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      this.focusArea = this.focusArea === 'side' ? 'canvas' : 'side';
+      this._sound('move');
+      const st = this.getState();
+      if (st) { this._buildSide(st); this._draw(st); }
+      if (this.focusArea === 'side') this._applyFocus();
+      return true;
+    }
+    if (this.focusArea === 'canvas') {
+      switch (e.code) {
+        case 'ArrowUp': case 'KeyW': this._panBy(0, -1); return true;
+        case 'ArrowDown': case 'KeyS': this._panBy(0, 1); return true;
+        case 'ArrowLeft': case 'KeyA': this._panBy(-1, 0); return true;
+        case 'ArrowRight': case 'KeyD': this._panBy(1, 0); return true;
+        case 'Equal': case 'NumpadAdd': this._zoomCenter(1.3); return true;
+        case 'Minus': case 'NumpadSubtract': this._zoomCenter(1 / 1.3); return true;
+        case 'Home': this._currentHome(); return true;
+        case 'Escape': case 'Backspace': this.close(); this.getState()?.onClose?.(); return true;
+        case 'Enter': case 'Space':
+          this.focusArea = 'side';
+          this._applyFocus();
+          return true;
+        default: return true; // 画布焦点下未处理键也终止于地图层
+      }
+    }
     switch (e.code) {
       case 'ArrowUp': case 'KeyW': this._move(-1); return true;
       case 'ArrowDown': case 'KeyS': this._move(1); return true;
@@ -322,7 +404,7 @@ export class MapView {
       case 'ArrowRight': case 'KeyD': this._moveGroup(1); return true;
       case 'Equal': case 'NumpadAdd': this._zoomCenter(1.3); return true;
       case 'Minus': case 'NumpadSubtract': this._zoomCenter(1 / 1.3); return true;
-      case 'Home': { const st = this.getState(); if (st) { this._centerOnCurrent(st); this._draw(st); } return true; }
+      case 'Home': this._currentHome(); return true;
       case 'Enter': case 'Space': this._activate(); return true;
       case 'Escape': case 'Backspace': this.close(); this.getState()?.onClose?.(); return true;
       default: return false;
@@ -393,22 +475,62 @@ export class MapView {
     return c;
   }
 
-  _drawTag(ctx, text, x, y, { color = '#ffcf7a', bold = false, clip }) {
-    ctx.font = `${bold ? '700 ' : ''}12px ${FONT}`;
-    const tw = ctx.measureText(text).width;
+  // 标签避让：按优先级（当前车 > 追踪目标 > 其他任务 > 地名）尝试多个位置；
+  // 碰撞时换位或加短引线，全部冲突则只保留标记形状，保证地图不堆字。
+  _tagLayout(ctx, text, anchorX, anchorY, opts, occupied, clip) {
+    ctx.font = `${opts.bold ? '700 ' : ''}12px ${FONT}`;
+    const tw = ctx.measureText(text).width + 10;
     const th = 18;
-    let tx = x;
     const { ox, oy, size } = clip;
-    tx = clamp(tx, ox + 6, Math.max(ox + 6, ox + size - tw - 10));
-    const ty = clamp(y - th / 2, oy + 6, Math.max(oy + 6, oy + size - th - 6));
-    ctx.fillStyle = 'rgba(14,9,6,0.82)';
-    ctx.fillRect(tx - 5, ty, tw + 10, th);
-    ctx.strokeStyle = 'rgba(255,207,122,0.25)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(tx - 5 + 0.5, ty + 0.5, tw + 9, th - 1);
-    ctx.fillStyle = color;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, tx, ty + th / 2 + 1);
+    const candidates = [
+      [anchorX + 10, anchorY - 14],
+      [anchorX + 10, anchorY + 14],
+      [anchorX - tw - 10, anchorY - 14],
+      [anchorX - tw - 10, anchorY + 14],
+      [anchorX - tw / 2, anchorY - 32],
+      [anchorX - tw / 2, anchorY + 22],
+      [anchorX + 10, anchorY - 40],
+      [anchorX + 10, anchorY + 42],
+    ];
+    for (const [cx, cy] of candidates) {
+      const tx = clamp(cx, ox + 4, Math.max(ox + 4, ox + size - tw - 4));
+      const ty = clamp(cy, oy + 4, Math.max(oy + 4, oy + size - th - 4));
+      const rect = { x: tx, y: ty, w: tw, h: th };
+      const hit = occupied.some((o) => !(rect.x + rect.w + 3 < o.x || o.x + o.w + 3 < rect.x
+        || rect.y + rect.h + 3 < o.y || o.y + o.h + 3 < rect.y));
+      if (hit) continue;
+      occupied.push(rect);
+      const leader = Math.hypot((tx + tw / 2) - anchorX, (ty + th / 2) - anchorY) > 16;
+      return { tx, ty, tw, th, leader };
+    }
+    return null;
+  }
+
+  _drawTags(ctx, tags, clip) {
+    if (!tags.length) return;
+    tags.sort((a, b) => a.priority - b.priority);
+    const occupied = [];
+    for (const tag of tags) {
+      const lay = this._tagLayout(ctx, tag.text, tag.x, tag.y, tag, occupied, clip);
+      if (!lay) continue;
+      if (lay.leader) {
+        ctx.strokeStyle = 'rgba(255,207,122,.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(tag.x, tag.y);
+        ctx.lineTo(lay.tx + lay.tw / 2, lay.ty + lay.th / 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(14,9,6,0.86)';
+      ctx.fillRect(lay.tx, lay.ty, lay.tw, lay.th);
+      ctx.strokeStyle = 'rgba(255,207,122,0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lay.tx + 0.5, lay.ty + 0.5, lay.tw - 1, lay.th - 1);
+      ctx.fillStyle = tag.color || '#ffcf7a';
+      ctx.font = `${tag.bold ? '700 ' : ''}12px ${FONT}`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(tag.text, lay.tx + 5, lay.ty + lay.th / 2 + 1);
+    }
   }
 
   _draw(state) {
@@ -443,6 +565,7 @@ export class MapView {
 
     // 任务标记与标签
     const clip = { ox, oy, size };
+    const tags = [];
     for (const m of state.missions) {
       const marker = m.objectivePoint || m.position;
       if (!marker) continue;
@@ -463,7 +586,7 @@ export class MapView {
       if (this.zoom >= 2.2 || m.tracked) {
         const text = done ? `${m.title} · 已完成` : (m.tracked ? `${m.title} · 追踪中` : m.title);
         const color = done ? '#b9c9b9' : (m.tracked ? '#ffb37a' : '#ffcf7a');
-        this._drawTag(ctx, text, x + 10, y - 14, { color, bold: m.tracked, clip });
+        tags.push({ text, x, y, color, bold: m.tracked, priority: m.tracked ? 1 : (done ? 4 : 2) });
       }
     }
 
@@ -480,7 +603,7 @@ export class MapView {
         ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(220,196,150,.75)'; ctx.fill();
         const name = T('place.' + pl.id) || pl.name;
-        if (this.zoom >= 1.8) this._drawTag(ctx, name, x + 8, y + 12, { color: '#d8c7a8', clip });
+        if (this.zoom >= 1.8) tags.push({ text: name, x, y, color: '#d8c7a8', priority: 3 });
       }
     }
 
@@ -499,15 +622,16 @@ export class MapView {
         ctx.fillStyle = '#ffffff'; ctx.fill();
         ctx.strokeStyle = '#000'; ctx.lineWidth = 1.4; ctx.stroke();
         ctx.restore();
-        if (this.zoom >= 2.2) this._drawTag(ctx, fmt('当前车辆'), x + 10, y + 14, { color: '#ffffff', clip });
+        if (this.zoom >= 2.2) tags.push({ text: fmt('当前车辆'), x, y, color: '#ffffff', bold: true, priority: 0 });
       } else {
         ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2);
         ctx.fillStyle = v.unlocked ? '#7cd4ff' : 'rgba(124,212,255,.35)';
         ctx.fill();
         ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1.2; ctx.stroke();
-        if (this.zoom >= 2.2) this._drawTag(ctx, v.name, x + 10, y + 14, { color: '#9fe0ff', clip });
+        if (this.zoom >= 2.2) tags.push({ text: `${v.name}${v.driveMode ? ` · ${v.driveMode}` : ''}`, x, y, color: '#9fe0ff', priority: 2 });
       }
     }
+    this._drawTags(ctx, tags, clip);
 
     // 指北与动态比例尺
     ctx.fillStyle = '#ffcf7a';

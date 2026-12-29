@@ -1,6 +1,10 @@
 // 存档核心：3 个槽位、版本迁移、容错读写与可选自动保存控制器。
 // 纯逻辑模块，不直接依赖 DOM；浏览器 localStorage 与 Node 测试存储均可注入。
-import { MISSION_DATA, PICKUP_SPAWN } from './mission-data.js';
+// 每槽使用双副本（A = 旧版主键，B = 备用键）加单键有效指针：
+// 写入先写非活动副本并回读校验，最后切换指针；任一时刻至少保留上一份有效副本。
+import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN } from './mission-data.js';
+import { MISSION_STATUS } from './mission-status.js';
+import { STABLE_FORBIDDEN_RADIUS_M, PICKUP_RECOVERY_ANCHOR } from './vehicle-slots.js';
 
 export const SAVE_VERSION = 1;
 export const SAVE_SLOT_COUNT = 3;
@@ -14,7 +18,19 @@ export const SAVE_REASONS = Object.freeze({
   STORAGE_ERROR: 'save.storageError',
   INVALID_SLOT: 'save.invalidSlot',
   INVALID_SNAPSHOT: 'save.invalidSnapshot',
+  VERIFY_ERROR: 'save.verifyError',
 });
+
+export const GAMEPLAY_SETTING_KEYS = Object.freeze(['skin', 'gravity', 'grip', 'softness', 'steerAssist', 'wheelieControl', 'autoTrans']);
+const GAMEPLAY_RANGES = Object.freeze({ gravity: [1, 20], grip: [0.5, 1.5], softness: [0.4, 2] });
+const WORLD_LIMIT_M = 8500;
+const EXPLORATION_GRID = 512;
+const EXPLORATION_BITMAP_BYTES = EXPLORATION_GRID * EXPLORATION_GRID;
+const EXPLORATION_WORLD_SIZE = 16384;
+const EXPLORATION_CELL_SIZE = 32;
+const VALID_MISSION_STATUS = new Set(Object.values(MISSION_STATUS));
+const MISSION_ID_SET = new Set(MISSION_DATA.map((m) => m.id));
+const NORTH_POLE = MISSION_BY_ID.M03?.interaction?.point || { x: 650, z: -1250 };
 
 const VEHICLE_IDS = Object.freeze(['sandrail', 'pickup']);
 const PLAYABLE_VEHICLE_IDS = new Set(VEHICLE_IDS);
@@ -44,6 +60,10 @@ function normalizeDriveMode(mode) {
   return DRIVE_MODE_VALUES.has(next) ? next : null;
 }
 
+function inWorld(x, z) {
+  return Math.abs(x) <= WORLD_LIMIT_M && Math.abs(z) <= WORLD_LIMIT_M;
+}
+
 function normalizePosition(raw) {
   let x;
   let y;
@@ -56,10 +76,32 @@ function normalizePosition(raw) {
     z = raw.z;
   }
   if (![x, y, z].every(Number.isFinite)) return null;
+  if (!inWorld(x, z)) return null;
   return { x, y, z };
 }
 
-function normalizeVehicle(raw, vehicleId) {
+function finiteArray(value, len) {
+  return Array.isArray(value)
+    && value.length >= len
+    && value.slice(0, len).every((n) => typeof n === 'number' && Number.isFinite(n));
+}
+
+// 只保留可验证的物理字段：位置、四元数与速度必须有限，四元数不能退化为零向量。
+function normalizePhysics(raw, warnings) {
+  if (!isPlainObject(raw)) return {};
+  if (raw.p !== undefined && !finiteArray(raw.p, 3)) { warnings.push('vehicle.physics.position'); return {}; }
+  if (raw.q !== undefined) {
+    if (!finiteArray(raw.q, 4)) { warnings.push('vehicle.physics.quaternion'); return {}; }
+    const len2 = raw.q.slice(0, 4).reduce((sum, n) => sum + n * n, 0);
+    if (!(len2 > 1e-8)) { warnings.push('vehicle.physics.quaternion'); return {}; }
+  }
+  if (raw.v !== undefined && !finiteArray(raw.v, 3)) { warnings.push('vehicle.physics.velocity'); return {}; }
+  if (raw.angVelB !== undefined && !finiteArray(raw.angVelB, 3)) { warnings.push('vehicle.physics.angularVelocity'); return {}; }
+  if (raw.wheels !== undefined && !Array.isArray(raw.wheels)) { warnings.push('vehicle.physics.wheels'); return {}; }
+  return cloneJson(raw, {});
+}
+
+function normalizeVehicle(raw, vehicleId, warnings) {
   const base = {
     position: null,
     yaw: 0,
@@ -67,11 +109,10 @@ function normalizeVehicle(raw, vehicleId) {
     driveMode: vehicleId === 'pickup' ? '4H' : null,
   };
   if (!isPlainObject(raw)) return base;
-  const position = normalizePosition(raw.position)
-    || normalizePosition(raw.pos)
-    || normalizePosition(raw.p)
-    || null;
-  const physics = isPlainObject(raw.physics) ? cloneJson(raw.physics, {}) : {};
+  const rawPos = raw.position ?? raw.pos ?? raw.p;
+  const position = normalizePosition(rawPos) || null;
+  if (rawPos !== undefined && rawPos !== null && !position) warnings.push(`${vehicleId}.position`);
+  const physics = normalizePhysics(raw.physics, warnings);
   return {
     position,
     yaw: Number.isFinite(raw.yaw) ? raw.yaw : 0,
@@ -82,13 +123,21 @@ function normalizeVehicle(raw, vehicleId) {
   };
 }
 
-function normalizeStablePositions(raw) {
+function normalizeStablePositions(raw, warnings) {
   const out = { sandrail: null, pickup: null };
   if (!isPlainObject(raw)) return out;
   for (const id of VEHICLE_IDS) {
     const value = raw[id];
     const position = normalizePosition(value);
-    if (!position) continue;
+    if (!position) {
+      if (value !== undefined && value !== null) warnings.push(`${id}.stablePosition`);
+      continue;
+    }
+    // 禁区校验：北杆交互点附近不得作为脱困稳定点，防止把车送回北杆。
+    if (Math.hypot(position.x - NORTH_POLE.x, position.z - NORTH_POLE.z) < STABLE_FORBIDDEN_RADIUS_M) {
+      warnings.push(`${id}.stablePosition.forbiddenZone`);
+      continue;
+    }
     out[id] = {
       ...position,
       yaw: Number.isFinite(value?.yaw) ? value.yaw : 0,
@@ -97,7 +146,7 @@ function normalizeStablePositions(raw) {
   return out;
 }
 
-function normalizeNodes(raw, exploration) {
+function normalizeNodes(raw, exploration, warnings) {
   const source = isPlainObject(raw) ? raw : exploration?.activeNodes;
   if (Array.isArray(source)) {
     const out = {};
@@ -106,7 +155,21 @@ function normalizeNodes(raw, exploration) {
     }
     return out;
   }
-  return isPlainObject(source) ? cloneJson(source, {}) : {};
+  if (!isPlainObject(source)) return {};
+  const out = {};
+  for (const [id, node] of Object.entries(source)) {
+    if (!id) continue;
+    if (node && typeof node === 'object' && (node.x !== undefined || node.z !== undefined)) {
+      if (!Number.isFinite(node.x) || !Number.isFinite(node.z) || !inWorld(node.x, node.z)) {
+        warnings.push('exploration.node');
+        continue;
+      }
+      out[id] = cloneJson(node, {});
+    } else {
+      out[id] = cloneJson(node, {});
+    }
+  }
+  return out;
 }
 
 function normalizeWorldChanges(raw, missions) {
@@ -115,9 +178,28 @@ function normalizeWorldChanges(raw, missions) {
   return [...new Set(source.filter((item) => typeof item === 'string' && item))];
 }
 
-function normalizeSettings(raw) {
+// 槽内只保存影响驾驶的偏好（白名单）；画质、声音、按键、舒适度等属于设备级设置，不进存档。
+function normalizeGameplaySettings(raw, warnings) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  if (typeof raw.skin === 'string' && raw.skin.trim()) out.skin = raw.skin.trim().slice(0, 32);
+  for (const [key, [lo, hi]] of Object.entries(GAMEPLAY_RANGES)) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] === 'number' && Number.isFinite(raw[key]) && raw[key] >= lo && raw[key] <= hi) {
+      out[key] = raw[key];
+    } else warnings.push(`settings.gameplay.${key}`);
+  }
+  for (const key of ['steerAssist', 'wheelieControl', 'autoTrans']) {
+    if (raw[key] === undefined) continue;
+    if (typeof raw[key] === 'boolean') out[key] = raw[key];
+    else warnings.push(`settings.gameplay.${key}`);
+  }
+  return out;
+}
+
+function normalizeSettings(raw, warnings) {
   const settings = isPlainObject(raw) ? cloneJson(raw, {}) : {};
-  settings.gameplay = isPlainObject(settings.gameplay) ? settings.gameplay : {};
+  settings.gameplay = normalizeGameplaySettings(settings.gameplay, warnings);
   return settings;
 }
 
@@ -132,12 +214,118 @@ function normalizeUnlockedVehicles(raw, missions) {
   return out;
 }
 
-// 生成标准快照；未知的额外字段会被丢弃，避免把运行时对象或大块临时数据写进存档。
-export function normalizeSnapshot(raw, options = {}) {
+// 任务快照白名单：只接受已知任务 ID、合法状态和合法路线进度，未知字段丢弃。
+function normalizeMissions(raw, warnings) {
+  if (!isPlainObject(raw)) return {};
+  const out = cloneJson(raw, {});
+  if (raw.status !== undefined) {
+    const status = {};
+    if (isPlainObject(raw.status)) {
+      for (const [id, value] of Object.entries(raw.status)) {
+        if (!MISSION_ID_SET.has(id)) { warnings.push('missions.unknownId'); continue; }
+        if (!VALID_MISSION_STATUS.has(value)) { warnings.push('missions.invalidStatus'); continue; }
+        status[id] = value;
+      }
+    } else warnings.push('missions.status');
+    out.status = status;
+  }
+  if (out.trackedId !== undefined && (typeof out.trackedId !== 'string' || !MISSION_BY_ID[out.trackedId])) {
+    out.trackedId = null;
+  }
+  for (const key of ['discoveredBy', 'discoveredAt', 'completedAt', 'relatedUnlockable']) {
+    if (out[key] === undefined) continue;
+    if (!isPlainObject(out[key])) { delete out[key]; continue; }
+    const filtered = {};
+    for (const [id, value] of Object.entries(out[key])) if (MISSION_ID_SET.has(id)) filtered[id] = value;
+    out[key] = filtered;
+  }
+  if (out.unlockedVehicles !== undefined) {
+    out.unlockedVehicles = normalizeUnlockedVehicles(out.unlockedVehicles, out);
+  }
+  if (out.worldChanges !== undefined) {
+    out.worldChanges = normalizeWorldChanges(out.worldChanges, out);
+  }
+  if (out.pendingRelatedDiscoveries !== undefined) {
+    if (!isPlainObject(out.pendingRelatedDiscoveries)) delete out.pendingRelatedDiscoveries;
+    else {
+      const filtered = {};
+      for (const [id, list] of Object.entries(out.pendingRelatedDiscoveries)) {
+        if (!MISSION_ID_SET.has(id) || !Array.isArray(list)) continue;
+        filtered[id] = [...new Set(list.filter((x) => MISSION_ID_SET.has(x)))];
+      }
+      out.pendingRelatedDiscoveries = filtered;
+    }
+  }
+  if (out.routeProgress !== undefined) {
+    const progress = {};
+    if (isPlainObject(out.routeProgress)) {
+      for (const [id, state] of Object.entries(out.routeProgress)) {
+        if (!MISSION_ID_SET.has(id) || !isPlainObject(state)) continue;
+        const def = MISSION_BY_ID[id]?.route;
+        const steps = Array.isArray(def?.steps) ? def.steps.length : 0;
+        const version = Number.isInteger(def?.version) ? def.version : (Number.isInteger(state.version) ? state.version : 0);
+        let stepIndex = Number.isInteger(state.stepIndex) ? Math.max(0, Math.min(steps, state.stepIndex)) : 0;
+        const completed = state.completed === true || (steps > 0 && stepIndex >= steps);
+        if (completed) stepIndex = steps;
+        progress[id] = {
+          version,
+          stepIndex,
+          completed,
+          ownerVehicleId: typeof state.ownerVehicleId === 'string' ? state.ownerVehicleId : null,
+        };
+      }
+    }
+    out.routeProgress = progress;
+  }
+  return out;
+}
+
+function decodeBase64Bytes(text) {
+  try {
+    if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(text, 'base64'));
+    const bin = atob(text);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+// 探索快照校验：地图尺寸、网格与位图长度必须匹配当前世界，否则退回空探索并记录警告。
+function normalizeExploration(raw, warnings) {
+  if (!isPlainObject(raw)) return {};
+  if (raw.worldSize !== undefined && raw.worldSize !== EXPLORATION_WORLD_SIZE) {
+    warnings.push('exploration.worldSize');
+    return {};
+  }
+  if (raw.cellSize !== undefined && raw.cellSize !== EXPLORATION_CELL_SIZE) {
+    warnings.push('exploration.cellSize');
+    return {};
+  }
+  let bytes = null;
+  if (typeof raw.bitmap === 'string' && raw.bitmap.length > 0) {
+    bytes = decodeBase64Bytes(raw.bitmap);
+  } else if (Array.isArray(raw.bitmap)) {
+    bytes = Uint8Array.from(raw.bitmap);
+  } else if (raw.bitmap instanceof Uint8Array) {
+    bytes = raw.bitmap;
+  }
+  if (!bytes || bytes.length !== EXPLORATION_BITMAP_BYTES) {
+    if (raw.bitmap !== undefined && raw.bitmap !== null && raw.bitmap !== '') warnings.push('exploration.bitmap');
+    return {};
+  }
+  const out = cloneJson(raw, {});
+  out.activeNodes = normalizeNodes(raw.activeNodes, raw, warnings);
+  return out;
+}
+
+function normalizeSnapshotInternal(raw, options = {}) {
   const source = isPlainObject(raw) ? raw : {};
   const now = Number.isFinite(options.now) ? options.now : Date.now();
-  const missions = isPlainObject(source.missions) ? cloneJson(source.missions, {}) : {};
-  const exploration = isPlainObject(source.exploration) ? cloneJson(source.exploration, {}) : {};
+  const warnings = [];
+  const missions = normalizeMissions(source.missions, warnings);
+  const exploration = normalizeExploration(source.exploration, warnings);
   const unlockedVehicles = normalizeUnlockedVehicles(source.unlockedVehicles, missions);
   const requestedVehicle = typeof source.currentVehicle === 'string'
     ? source.currentVehicle
@@ -147,9 +335,9 @@ export function normalizeSnapshot(raw, options = {}) {
     : 'sandrail';
   const rawVehicles = isPlainObject(source.vehicles) ? source.vehicles : {};
   const vehicles = {};
-  for (const id of VEHICLE_IDS) vehicles[id] = normalizeVehicle(rawVehicles[id], id);
+  for (const id of VEHICLE_IDS) vehicles[id] = normalizeVehicle(rawVehicles[id], id, warnings);
 
-  return {
+  const snapshot = {
     version: SAVE_VERSION,
     savedAt: Number.isFinite(source.savedAt) ? source.savedAt : now,
     playTimeSec: Number.isFinite(source.playTimeSec) && source.playTimeSec >= 0
@@ -161,10 +349,16 @@ export function normalizeSnapshot(raw, options = {}) {
     currentVehicle,
     vehicles,
     worldChanges: normalizeWorldChanges(source.worldChanges, missions),
-    nodes: normalizeNodes(source.nodes, exploration),
-    lastStablePositions: normalizeStablePositions(source.lastStablePositions),
-    settings: normalizeSettings(source.settings),
+    nodes: normalizeNodes(source.nodes, exploration, warnings),
+    lastStablePositions: normalizeStablePositions(source.lastStablePositions, warnings),
+    settings: normalizeSettings(source.settings, warnings),
   };
+  return { snapshot, warnings: [...new Set(warnings)] };
+}
+
+// 生成标准快照；未知的额外字段会被丢弃，避免把运行时对象或大块临时数据写进存档。
+export function normalizeSnapshot(raw, options = {}) {
+  return normalizeSnapshotInternal(raw, options).snapshot;
 }
 
 export function createEmptySnapshot(options = {}) {
@@ -195,7 +389,7 @@ export function createEmptySnapshot(options = {}) {
     nodes: {},
     lastStablePositions: {
       sandrail: { x: 940, y: 0, z: -800, yaw: 0 },
-      pickup: { x: PICKUP_SPAWN.x, y: 0, z: PICKUP_SPAWN.z, yaw: 0 },
+      pickup: { x: PICKUP_RECOVERY_ANCHOR.x, y: 0, z: PICKUP_RECOVERY_ANCHOR.z, yaw: 0 },
     },
     settings: { gameplay: {} },
   }, { now });
@@ -242,20 +436,31 @@ function migrateSnapshot(raw, now) {
     }
   }
   if (version > SAVE_VERSION) return { ok: false, reason: SAVE_REASONS.INCOMPATIBLE };
-  if (version === SAVE_VERSION) {
-    return { ok: true, snapshot: normalizeSnapshot(raw, { now }), migratedFrom: null };
+  let source = raw;
+  let migratedFrom = null;
+  if (version < SAVE_VERSION) {
+    // 版本 0（或没有版本号）是旧存档；只做字段别名迁移，不信任其中的异常结构。
+    source = toLegacySnapshot(raw);
+    migratedFrom = version;
   }
-  // 版本 0（或没有版本号）是旧存档；只做字段别名迁移，不信任其中的异常结构。
-  return {
-    ok: true,
-    snapshot: normalizeSnapshot(toLegacySnapshot(raw), { now }),
-    migratedFrom: version,
-  };
+  const { snapshot, warnings } = normalizeSnapshotInternal(source, { now });
+  return { ok: true, snapshot, migratedFrom, warnings };
 }
 
 export function getSaveKey(slot) {
   const n = normalizeSlot(slot);
   return n === null ? null : `${SAVE_KEY_PREFIX}${n}`;
+}
+
+// 导入预览：只解析、迁移与校验，不写入任何槽位；执行前需玩家确认。
+export function parseSaveText(text, options = {}) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: SAVE_REASONS.CORRUPT };
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return { ok: false, reason: SAVE_REASONS.CORRUPT }; }
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const migrated = migrateSnapshot(parsed, now);
+  if (!migrated.ok) return { ok: false, reason: migrated.reason };
+  return migrated;
 }
 
 function readStorage(storage, key) {
@@ -297,6 +502,17 @@ function removeStorage(storage, key) {
   }
 }
 
+export function getSaveCopyKey(slot, side = 'a') {
+  const n = normalizeSlot(slot);
+  if (n === null) return null;
+  return side === 'b' ? `${SAVE_KEY_PREFIX}${n}:b` : `${SAVE_KEY_PREFIX}${n}`;
+}
+
+export function getSavePointerKey(slot) {
+  const n = normalizeSlot(slot);
+  return n === null ? null : `${SAVE_KEY_PREFIX}${n}:ptr`;
+}
+
 export function createSaveManager(storage, options = {}) {
   const clock = typeof options.now === 'function' ? options.now : () => Date.now();
   const timestamp = () => {
@@ -304,45 +520,76 @@ export function createSaveManager(storage, options = {}) {
     return Number.isFinite(value) ? value : Date.now();
   };
 
+  function readPointer(n) {
+    try {
+      const value = storage?.getItem?.(getSavePointerKey(n));
+      return value === 'a' || value === 'b' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writePointer(n, side) {
+    return writeStorage(storage, getSavePointerKey(n), side);
+  }
+
   function load(slot) {
     const n = normalizeSlot(slot);
     if (n === null) {
       return { ok: false, slot, empty: false, reason: SAVE_REASONS.INVALID_SLOT, save: null };
     }
-    const key = `${SAVE_KEY_PREFIX}${n}`;
-    const raw = readStorage(storage, key);
-    if (!raw.ok) {
-      return {
-        ok: false,
-        slot: n,
-        empty: !!raw.missing,
-        reason: raw.reason,
-        save: null,
-      };
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(raw.text);
-    } catch {
-      return { ok: false, slot: n, empty: false, reason: SAVE_REASONS.CORRUPT, save: null };
-    }
-    const migrated = migrateSnapshot(parsed, timestamp());
-    if (!migrated.ok) {
-      return {
-        ok: false,
+    const pointer = readPointer(n);
+    const order = pointer ? [pointer, pointer === 'a' ? 'b' : 'a'] : ['a', 'b'];
+    let firstProblem = null;
+    let anyPresent = false;
+    for (const side of order) {
+      const raw = readStorage(storage, getSaveCopyKey(n, side));
+      if (!raw.ok) {
+        if (!raw.missing && !firstProblem) firstProblem = raw;
+        continue;
+      }
+      anyPresent = true;
+      let parsed;
+      try {
+        parsed = JSON.parse(raw.text);
+      } catch {
+        if (!firstProblem) firstProblem = { reason: SAVE_REASONS.CORRUPT };
+        continue;
+      }
+      const migrated = migrateSnapshot(parsed, timestamp());
+      if (!migrated.ok) {
+        // 活动副本是未来版本时不得静默回退到旧副本并覆盖它：按只读/不兼容处理。
+        if (migrated.reason === SAVE_REASONS.INCOMPATIBLE && (!pointer || side === pointer)) {
+          return { ok: false, slot: n, empty: false, reason: SAVE_REASONS.INCOMPATIBLE, save: null };
+        }
+        if (!firstProblem) firstProblem = { reason: migrated.reason };
+        continue;
+      }
+      const recovered = pointer ? side !== pointer : side !== 'a';
+      if (recovered) writePointer(n, side); // 回退读取后修正指针；指针写失败不丢这份有效副本
+      const out = {
+        ok: true,
         slot: n,
         empty: false,
-        reason: migrated.reason,
-        save: null,
+        reason: null,
+        save: migrated.snapshot,
+        migratedFrom: migrated.migratedFrom,
       };
+      if (recovered) out.recovered = true;
+      if (migrated.warnings?.length) out.warnings = migrated.warnings;
+      return out;
+    }
+    if (!anyPresent) {
+      return firstProblem
+        ? { ok: false, slot: n, empty: false, reason: firstProblem.reason, save: null }
+        : { ok: false, slot: n, empty: true, reason: SAVE_REASONS.NOT_FOUND, save: null };
     }
     return {
-      ok: true,
+      ok: false,
       slot: n,
       empty: false,
-      reason: null,
-      save: migrated.snapshot,
-      migratedFrom: migrated.migratedFrom,
+      reason: firstProblem?.reason || SAVE_REASONS.CORRUPT,
+      save: null,
     };
   }
 
@@ -364,14 +611,29 @@ export function createSaveManager(storage, options = {}) {
     } catch {
       return { ok: false, slot: n, reason: SAVE_REASONS.INVALID_SNAPSHOT, save: null };
     }
-    const wrote = writeStorage(storage, `${SAVE_KEY_PREFIX}${n}`, text);
+    // 双副本写入：先确定当前活动副本，再把新快照写到另一份并回读校验，最后切换指针。
+    let active = readPointer(n);
+    if (!active) {
+      if (readStorage(storage, getSaveCopyKey(n, 'a')).ok) active = 'a';
+      else if (readStorage(storage, getSaveCopyKey(n, 'b')).ok) active = 'b';
+    }
+    const target = active === 'a' ? 'b' : 'a';
+    const wrote = writeStorage(storage, getSaveCopyKey(n, target), text);
     if (!wrote.ok) {
       return { ok: false, slot: n, reason: wrote.reason, save: null };
+    }
+    const verified = readStorage(storage, getSaveCopyKey(n, target));
+    if (!verified.ok || verified.text !== text) {
+      return { ok: false, slot: n, reason: SAVE_REASONS.VERIFY_ERROR, save: null };
+    }
+    const pointed = writePointer(n, target);
+    if (!pointed.ok) {
+      return { ok: false, slot: n, reason: pointed.reason, save: null };
     }
     const bytes = typeof TextEncoder !== 'undefined'
       ? new TextEncoder().encode(text).length
       : text.length;
-    return { ok: true, slot: n, reason: null, savedAt, bytes, save: normalized };
+    return { ok: true, slot: n, reason: null, savedAt, bytes, save: normalized, copy: target };
   }
 
   function getSummary(slot) {
@@ -409,6 +671,7 @@ export function createSaveManager(storage, options = {}) {
         mainTotal: mainMissions.length,
         optionalDiscovered,
         nodesActivated: Object.keys(snapshot.nodes || {}).length,
+        ...(loaded.recovered === true ? { recovered: true } : {}),
       },
     };
   }
@@ -424,8 +687,11 @@ export function createSaveManager(storage, options = {}) {
     if (n === null) {
       return { ok: false, slot, reason: SAVE_REASONS.INVALID_SLOT };
     }
-    const removed = removeStorage(storage, `${SAVE_KEY_PREFIX}${n}`);
-    if (!removed.ok) return { ok: false, slot: n, reason: removed.reason };
+    // 先移除指针，再清两份副本；任一写失败都如实返回，避免残留“有效指针指向旧副本”。
+    for (const key of [getSavePointerKey(n), getSaveCopyKey(n, 'a'), getSaveCopyKey(n, 'b')]) {
+      const removed = removeStorage(storage, key);
+      if (!removed.ok) return { ok: false, slot: n, reason: removed.reason };
+    }
     return { ok: true, slot: n, reason: null, empty: true };
   }
 

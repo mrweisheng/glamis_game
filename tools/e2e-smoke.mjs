@@ -107,9 +107,11 @@ async function main() {
     open: window.__game.titleScreen.isOpen(),
     overlay: document.getElementById('title').classList.contains('open'),
     summary: document.getElementById('title-slot').textContent,
+    label: document.getElementById('title-continue').textContent,
     paused: window.__game.paused,
   })`));
   if (!title.open || !title.overlay || !title.paused) fail('标题页未正常显示/暂停: ' + JSON.stringify(title));
+  if (title.label !== '开始游戏') fail('空槽标题主按钮应显示“开始游戏”: ' + JSON.stringify(title));
   // 标题页 Tab 只移动焦点，不能把地图打开或把按键透给驾驶。
   ab(['press', 'Tab']);
   await sleep(120);
@@ -139,6 +141,10 @@ async function main() {
       zoneMask: window.__game.terrain?.uniforms?.uZoneInfo?.value?.w === 1,
       bots: window.__game.bots.length,
       radarinfo: document.getElementById('radarinfo')?.textContent || '',
+      mechanisms: ['M01','M02','M03'].map((id) => {
+        const p = window.__game.worldProps.props.find((x) => x.mission.id === id);
+        return { id, keys: Object.keys(p?.mechanism || {}).sort() };
+      }),
     });
   })()`);
   const s = JSON.parse(setup);
@@ -148,6 +154,10 @@ async function main() {
   if (s.gpuHidden !== true) fail('正常模式应隐藏调试 GPU 信息: ' + setup);
   if (!(s.landmarks > 10) || !s.bushes || !s.rocks || !s.zoneMask) fail('地标/植被/地表视觉分区未就绪: ' + setup);
   if (s.bots === 0 && s.radarinfo.includes('0/0')) fail('单人无电脑车时不应显示 0/0 雷达提示: ' + setup);
+  const mechById = Object.fromEntries(s.mechanisms.map((x) => [x.id, x.keys]));
+  if (!mechById.M01.includes('flip') || !mechById.M01.includes('roofFlag')) fail('M01 计程棚机构节点不完整: ' + setup);
+  if (!mechById.M02.includes('wheel') || !mechById.M02.includes('needle') || !mechById.M02.includes('reflector')) fail('M02 泵站机构节点不完整: ' + setup);
+  if (!mechById.M03.includes('wheel') || !mechById.M03.includes('indicator')) fail('M03 北杆机构节点不完整: ' + setup);
 
   // 地图打开/暂停/缩放
   ab(['press', 'Tab']);
@@ -208,6 +218,8 @@ async function main() {
   if (m01.status !== 'completed' || m01.errors.length) fail('M01 现场交互未完成: ' + JSON.stringify(m01));
   const m01Mech = evalJs(`window.__game.worldProps.props.find((p) => p.mission.id === 'M01').mechanismProgress`);
   if (m01Mech !== 1) fail('M01 翻片机构未落到完成位: ' + m01Mech);
+  const m01Record = JSON.parse(evalJs(`JSON.stringify({ record: window.__game.menu.api.getMissionRecord('M01')?.body || '', card: document.getElementById('record-body')?.textContent || '' })`));
+  if (!m01Record.record || m01Record.record !== m01Record.card) fail('M01 完成记录卡应显示结果记录而非目标文案: ' + JSON.stringify(m01Record));
 
   // M02 路线：从外侧直达泵站不结算，先入碗底、再到泵站台地停稳后才完成。
   evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
@@ -304,8 +316,13 @@ async function main() {
     current: window.__game.slots.current,
     mode: window.__game.slots.getDriveMode('pickup'),
     tracked: window.__game.missions.getTracked()?.id || null,
+    pointer: localStorage.getItem('glamis-save-slot-1:ptr'),
+    copies: [localStorage.getItem('glamis-save-slot-1'), localStorage.getItem('glamis-save-slot-1:b')].filter(Boolean).length,
+    label: document.getElementById('title-continue').textContent,
   })`));
   if (restored.m03 !== 'completed' || restored.current !== 'pickup' || restored.mode !== '4L' || restored.tracked !== 'M04') fail('刷新读档未恢复状态或批次 2 未开放: ' + JSON.stringify(restored));
+  if (!['a', 'b'].includes(restored.pointer) || restored.copies < 1) fail('双副本存档指针或副本缺失: ' + JSON.stringify(restored));
+  if (restored.label !== '继续游戏') fail('有档标题主按钮应显示“继续游戏”: ' + JSON.stringify(restored));
 
   // 退出到标题：应回到标题页并可再次进入
   evalJs(`window.__game.menu.api.quitToTitle(); true`);

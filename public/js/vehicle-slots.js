@@ -7,6 +7,9 @@ export const VEHICLE_SANDRAIL = 'sandrail';
 export const VEHICLE_PICKUP = 'pickup';
 export const VEHICLE_IDS = Object.freeze([VEHICLE_SANDRAIL, VEHICLE_PICKUP]);
 export const SANDRAIL_SPAWN = Object.freeze({ x: 940, z: -800 });
+// 皮卡脱困安全锚（候选）：位于北杆禁区 60 m 之外、实测 8 m 圈 P90 坡度约 4.2° 的平缓地，
+// 避免稳定点为空的存档按固定落点回退时把车送回北杆附近。解锁落点仍由 PICKUP_SPAWN 决定。
+export const PICKUP_RECOVERY_ANCHOR = Object.freeze({ x: 760, z: -1250 });
 export const DRIVE_MODES = Object.freeze(['4H', '4L']);
 export const DEFAULT_DRIVE_MODE = '4H';
 
@@ -44,7 +47,7 @@ function normalizeDriveMode(mode) {
 
 export function defaultPose(vehicleId) {
   return vehicleId === VEHICLE_PICKUP
-    ? { x: PICKUP_SPAWN.x, y: 0, z: PICKUP_SPAWN.z, yaw: 0 }
+    ? { x: PICKUP_RECOVERY_ANCHOR.x, y: 0, z: PICKUP_RECOVERY_ANCHOR.z, yaw: 0 }
     : { x: SANDRAIL_SPAWN.x, y: 0, z: SANDRAIL_SPAWN.z, yaw: 0 };
 }
 
@@ -165,7 +168,11 @@ export class VehicleSlots {
     }
     for (const id of VEHICLE_IDS) {
       this.positions[id] = normalizePose(snapshot.positions?.[id]);
-      this.stable[id] = normalizePose(snapshot.stable?.[id]);
+      const stable = normalizePose(snapshot.stable?.[id]);
+      // 读档同样执行禁区校验：北杆交互点 60 m 内的稳定点无效，回退到安全锚。
+      this.stable[id] = stable && Math.hypot(stable.x - NORTH_POLE.x, stable.z - NORTH_POLE.z) >= STABLE_FORBIDDEN_RADIUS_M
+        ? stable
+        : null;
     }
     return this;
   }
