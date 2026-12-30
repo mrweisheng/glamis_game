@@ -255,3 +255,51 @@ test('M04 Dogleg 候选路线：错位双门后进岔口，绕过门或逆行不
   assert.equal(skipTurn.state.completed, false, '只过第一道门直接到岔口不能完成');
   assert.equal(skipTurn.state.stepIndex, 1);
 });
+
+test('M05 横切/低绕分支与 M06 岩坡爬升：按方向门顺序判定并记住分支', () => {
+  const walk = (route, points) => {
+    let state = normalizeRouteState(route);
+    let prev = points[0], events = [];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+      for (let k = 1; k <= n; k++) {
+        const curr = { x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n };
+        const res = stepRouteProgress({ route, state, vehicleId: 'sandrail', prev, curr, dt: 0.02, grounded: true });
+        if (res.changed) { state = res.state; events.push(...res.events); }
+        prev = curr;
+      }
+    }
+    return { state, events };
+  };
+  const mid = (t) => ({ x: (t.a.x + t.b.x) / 2, z: (t.a.z + t.b.z) / 2 });
+  const beforeOf = (t) => ({ x: mid(t).x - t.normal.x * 16, z: mid(t).z - t.normal.z * 16 });
+  const afterOf = (t) => ({ x: mid(t).x + t.normal.x * 16, z: mid(t).z + t.normal.z * 16 });
+
+  const m05 = MISSION_BY_ID.M05;
+  assert.ok(m05.route, 'M05 应带路线判定');
+  assert.deepEqual(validateRouteDefinition(m05.route), []);
+  const m05Entry = m05.route.steps[0].targets[0];
+  const m05Branches = m05.route.steps[1].targets;
+  assert.deepEqual(m05Branches.map((t) => t.branch).sort(), ['cross', 'detour']);
+  const zone5 = m05.route.steps[2].targets[0];
+  for (const branchGate of m05Branches) {
+    const res = walk(m05.route, [beforeOf(m05Entry), afterOf(m05Entry), beforeOf(branchGate), afterOf(branchGate), zone5.center]);
+    assert.equal(res.state.completed, true, `M05 ${branchGate.branch} 应完成`);
+    assert.equal(res.state.branchId, branchGate.branch);
+  }
+  const skipBranch = walk(m05.route, [beforeOf(m05Entry), afterOf(m05Entry), zone5.center]);
+  assert.equal(skipBranch.state.completed, false, 'M05 未过任一分枝门直接到观景点不应完成');
+  assert.equal(skipBranch.state.stepIndex, 1);
+
+  const m06 = MISSION_BY_ID.M06;
+  assert.ok(m06.route, 'M06 应带路线判定');
+  assert.deepEqual(validateRouteDefinition(m06.route), []);
+  const g6a = m06.route.steps[0].targets[0], g6b = m06.route.steps[1].targets[0], zone6 = m06.route.steps[2].targets[0];
+  const ok6 = walk(m06.route, [beforeOf(g6a), afterOf(g6a), beforeOf(g6b), afterOf(g6b), zone6.center]);
+  assert.equal(ok6.state.completed, true, 'M06 正序应完成');
+  assert.deepEqual(ok6.events.filter((e) => e.type === ROUTE_EVENT.STEP).map((e) => e.stepId), ['m06-approach', 'm06-climb', 'm06-summit']);
+  const reverse6 = walk(m06.route, [zone6.center, afterOf(g6b), beforeOf(g6b), afterOf(g6a), beforeOf(g6a)]);
+  assert.equal(reverse6.state.completed, false, 'M06 反向不应完成');
+  assert.equal(reverse6.state.stepIndex, 0);
+});

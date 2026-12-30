@@ -186,9 +186,49 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: 2810, z: 1198 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     // 坡肩测风架面向主活动区方向
     propAnchor: { x: 2810, z: 1198, yaw: -2.39 },
+    // M05 候选路线（route v1，待两车四向实车定稿）：从北侧低地入口进入后二选一——
+    // 横切侧坡（cross，104 m，最短）或沿东侧低地绕行（detour，146 m，更绕）。
+    // 地形采样：入口 h≈89.2 m / 1.8°；入口→中心 98 m 最大表面坡度 15.2°；
+    // 横切门中点 h≈89.9 m / 8.7°；低绕门中点 h≈99 m / 14°。两线最后都进 22 m 观景点圈。
+    route: {
+      version: 1, calibration: 'candidate', maxStepM: 180,
+      steps: [
+        {
+          id: 'm05-entry', objectiveText: '从北侧低地驶入测风架入口旗口',
+          targets: [{
+            id: 'm05-entry-gate', kind: 'gate',
+            a: { x: 2795, z: 1100 }, b: { x: 2825, z: 1100 },
+            normal: { x: 0, z: 1 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'm05-choose', objectiveText: '选择横切侧坡，或沿低地绕行',
+          targets: [
+            {
+              id: 'm05-cross-gate', kind: 'gate', branch: 'cross',
+              a: { x: 2805.5, z: 1153.2 }, b: { x: 2784.5, z: 1146.8 },
+              normal: { x: -0.287, z: 0.958 }, direction: 'positive',
+            },
+            {
+              id: 'm05-detour-gate', kind: 'gate', branch: 'detour',
+              a: { x: 2876.6, z: 1136.2 }, b: { x: 2863.4, z: 1153.8 },
+              normal: { x: 0.8, z: 0.6 }, direction: 'positive',
+            },
+          ],
+        },
+        {
+          id: 'm05-lookout', objectiveText: '到测风架旁停稳',
+          targets: [{ id: 'm05-lookout-zone', kind: 'circle', center: { x: 2810, z: 1198 }, radius: 22 }],
+        },
+      ],
+    },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m05.slideRouteRecorded'], canCompleteEarly: true,
     recordText: '横坡尽头有片缓地，下面也绕得过。',
+    recordTextByBranch: {
+      cross: '贴着侧坡横切上来，线路最短；测风架已经立稳。',
+      detour: '沿低地绕上来，路远一点，车头更稳。',
+    },
   },
   {
     id: 'M06', type: 'main', batch: 3,
@@ -202,6 +242,35 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: -2117.6, z: -3051.4 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     // 方位框落在奥斯本观景木台旁（地标实际落点由 landmarks.spots.osborne 提供，朝向前院）
     propAnchor: { x: -2117.6, z: -3051.4, yaw: -0.5 },
+    // M06 候选路线（route v1，待两车四向实车定稿）：从南侧低处沿岩坡向上爬升 130 m，
+    // 两道方向门校验爬坡方向，进观景台 22 m 圈后到方位框旁 8 m 内停稳。
+    // 地形采样：S130 h≈142.7 m / 6.8°；S60 h≈148.8 m / 19.8°；S30 h≈154.9 m / 18.4°；
+    // 观景点 h≈157.3 m；全线最大表面坡度 24.7°、最大纵坡 22.3%（4L 低速攀爬场景）。
+    route: {
+      version: 1, calibration: 'candidate', maxStepM: 180,
+      steps: [
+        {
+          id: 'm06-approach', objectiveText: '从南坡驶入岩坡入口旗口',
+          targets: [{
+            id: 'm06-approach-gate', kind: 'gate',
+            a: { x: -2132.6, z: -2921.4 }, b: { x: -2102.6, z: -2921.4 },
+            normal: { x: 0, z: -1 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'm06-climb', objectiveText: '沿岩坡向上，穿过半坡旗口',
+          targets: [{
+            id: 'm06-climb-gate', kind: 'gate',
+            a: { x: -2130.6, z: -2991.4 }, b: { x: -2104.6, z: -2991.4 },
+            normal: { x: 0, z: -1 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'm06-summit', objectiveText: '到观景台方位框旁停稳',
+          targets: [{ id: 'm06-summit-zone', kind: 'circle', center: { x: -2117.6, z: -3051.4 }, radius: 22 }],
+        },
+      ],
+    },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m06.osborneMarkerSet'], canCompleteEarly: true,
     recordText: '从这里能看见来时的两道沙脊。',

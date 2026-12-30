@@ -870,10 +870,10 @@ export function createWorldProps({ scene, terrainData, missions, landmarkSpots =
     }
   }
 
-  // M04 候选路线门旗：与判定门共用端点（M01 有自己的橙旗门；M02 的门由出口分支牌承担）。
-  {
-    const m04 = MISSION_DATA.find((m) => m.id === 'M04');
-    if (m04?.route) root.add(makeRouteGateFlags(terrainData, m04));
+  // 路线门旗：与判定门共用端点（M01 有自己的橙旗门；M02 的出口门由分支牌承担）。
+  for (const m of MISSION_DATA) {
+    if (!m.route || m.id === 'M01' || m.id === 'M02') continue;
+    root.add(makeRouteGateFlags(terrainData, m));
   }
 
   const LAMP = {

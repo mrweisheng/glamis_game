@@ -153,7 +153,7 @@ async function main() {
       pickupCockpitLight: window.__game.vehicles.pickup.model.live?.cockpitLight !== undefined,
       pickupPrewarm: window.__game.pickupPrewarm?.ran === true,
       m01GateFlagsAligned: (() => { const gate = window.__game.missions.getMission('M01').route.steps[0].targets[0]; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === 'm01-route-gate-flag') flags.push(o); }); const ends = [gate.a, gate.b]; return flags.length === 2 && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); })(),
-      m04GateFlagsAligned: (() => { const route = window.__game.missions.getMission('M04').route; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === 'm04-route-gate-flag') flags.push(o); }); const ends = route ? route.steps.flatMap((st) => st.targets.filter((x) => x.kind === 'gate')).flatMap((g) => [g.a, g.b]) : []; return ends.length === 4 && flags.length === 4 && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); })(),
+      routeGateFlagsAligned: (() => { const ids = ['M04','M05','M06']; let ok = true; for (const id of ids) { const route = window.__game.missions.getMission(id).route; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === id.toLowerCase() + '-route-gate-flag') flags.push(o); }); const ends = route ? route.steps.flatMap((st) => st.targets.filter((x) => x.kind === 'gate')).flatMap((g) => [g.a, g.b]) : []; ok = ok && ends.length > 0 && flags.length === ends.length && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); } return ok; })(),
       northLayout: (() => { const g = window.__game, p = g.worldProps.props.find((x) => x.mission.id === 'M03'); const c = p?.carportInfo || {}; const v = g.vehicles.pickup.car.pos; return { covered: Math.hypot((c.centerX ?? 9999) - v.x, (c.centerZ ?? 9999) - v.z) < 0.05, width: c.bayWidth, length: c.bayLength, clearance: c.eaveClearance, lamps: c.lampCount, servicePoles: p?.serviceInfo?.poleCount, cableSegments: p?.serviceInfo?.cableSegments, light: !!p?.shelterLight }; })(),
       m01BrakeBoards: window.__game.worldProps.root.getObjectByName('m01-brake-boards')?.children?.length || 0,
       m02Detail: window.__game.worldProps.props.find((x) => x.mission.id === 'M02')?.details || null,
@@ -185,7 +185,7 @@ async function main() {
   if (!s.northSite.anchorFinite || !s.northSite.hasLight) fail('M03 北杆坐标锚与点光未分开保存: ' + setup);
   if (s.pickupCockpitLight) fail('皮卡风挡前视不应创建零强度座舱点光: ' + setup);
   if (!s.m01GateFlagsAligned) fail('M01 可见高旗未与路线真门端点对齐: ' + setup);
-  if (!s.m04GateFlagsAligned) fail('M04 两道错位旗门未与路线判定端点对齐: ' + setup);
+  if (!s.routeGateFlagsAligned) fail('M04/M05/M06 路线门旗未与判定端点对齐: ' + setup);
   if (!s.northLayout.covered || s.northLayout.width < 4.2 || s.northLayout.length < 6.4 || s.northLayout.clearance < 3 || s.northLayout.lamps !== 2 || s.northLayout.servicePoles !== 2 || s.northLayout.cableSegments < 7 || !s.northLayout.light) fail('M03 车棚/电缆/灯与皮卡出场位未对齐: ' + JSON.stringify(s.northLayout));
   if (s.m01BrakeBoards !== 2) fail('M01 旗口前缺少两组提前收油折角板: ' + s.m01BrakeBoards);
   if (!s.m02Detail || s.m02Detail.pipeMeshes !== 2 || !(s.m02Detail.reflectorThickness > 0.03)) fail('M02 连续管路或双面反光板构造不完整: ' + JSON.stringify(s.m02Detail));
@@ -517,6 +517,46 @@ async function main() {
     if (m04Status !== 'completed') fail('M04 岔口指示板交互未完成: ' + m04Status);
     const m04Record = evalJs(`window.__game.menu.api.getMissionRecord('M04')?.body || ''`);
     if (!m04Record.includes('道班房')) fail('M04 完成记录未保留: ' + m04Record);
+  }
+
+  // M05（横切分支）与 M06（岩坡爬升）：同法用 car.reset 跨门走线，确认路线完成、停车 ready 并按 F 结算。
+  {
+    const defs = JSON.parse(evalJs(`JSON.stringify(['M05','M06'].map((id) => {
+      const r = window.__game.missions.getMission(id).route;
+      return { id, steps: r.steps.map((s) => s.targets.map((t) => ({ kind: t.kind, a: t.a, b: t.b, normal: t.normal, center: t.center, branch: t.branch }))) };
+    }))`));
+    for (const def of defs) {
+      for (const targets of def.steps) {
+        const t = targets[0];
+        if (t.kind === 'gate') {
+          const mx = (t.a.x + t.b.x) / 2, mz = (t.a.z + t.b.z) / 2, n = t.normal;
+          evalJs(`(() => { window.__game.car.reset(${mx - n.x * 16}, ${mz - n.z * 16}, 0); return true; })()`);
+          await sleep(280);
+          evalJs(`(() => { window.__game.car.reset(${mx + n.x * 16}, ${mz + n.z * 16}, 0); return true; })()`);
+          await sleep(280);
+        } else {
+          evalJs(`(() => { window.__game.car.reset(${t.center.x}, ${t.center.z}, 0); return true; })()`);
+          await sleep(300);
+        }
+      }
+      const st = JSON.parse(evalJs(`JSON.stringify({ route: window.__game.missions.getRouteState('${def.id}'), parking: window.__game.parking.getState().state, target: window.__game.parking.getState().target?.id || null })`));
+      if (!st.route.completed) fail(def.id + ' 路线未完成: ' + JSON.stringify(st));
+      if (st.parking !== 'ready' || st.target !== def.id) fail(def.id + ' 停稳后未开放现场交互: ' + JSON.stringify(st));
+      if (def.id === 'M05' && st.route.branchId !== 'cross') fail('M05 应记录横切分支: ' + JSON.stringify(st));
+      // 上一次结算的现场记录卡可能占用第一次 F：先关卡片，再按一次启动过程交互。
+      evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
+      await sleep(160);
+      evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' })); true`);
+      await sleep(160);
+      evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
+      await sleep(400);
+      evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' })); true`);
+      let status = '';
+      for (let i = 0; i < 24; i++) { await sleep(250); status = evalJs(`window.__game.missions.getStatus('${def.id}')`); if (status === 'completed') break; }
+      if (status !== 'completed') fail(def.id + ' 现场交互未完成: ' + status);
+    }
+    const m05Record = evalJs(`window.__game.menu.api.getMissionRecord('M05')?.body || ''`);
+    if (!m05Record.includes('横切')) fail('M05 横切分支记录未保留: ' + m05Record);
   }
 
   // 渲染上下文丢失：必须锁存故障、停输入/自动保存/写入入口并显示纯 DOM 恢复层。
