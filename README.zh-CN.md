@@ -130,7 +130,7 @@ npm run low-speed
 npm run smoke
 ```
 
-`npm test` 覆盖控制重绑定、双车状态槽、四驱、任务、探索、停车交互、存档、局部地表、音频混音、导入导出契约、禁用残留、车辙本地记录以及世界资产契约（`tests/world-assets.test.js`）。
+`npm test` 覆盖控制重绑定、双车状态槽、四驱、任务与路线、探索、停车交互、存档、局部地表、音频混音、导入导出契约、禁用残留、车辙本地记录、站点数据体检（`tests/site-data.test.js`）以及世界资产契约（`tests/world-assets.test.js`）。
 `npm run assets:check` 校验 `assets/world/` 的 GLB 与 `manifest.json` 一致性、节点/材质/锚点命名与三角面预算。
 `npm run regression` 是四驱台架回归（12 组起步矩阵）；`npm run low-speed` 是 4H/4L 低速点按台架（12 组挪车位移对比）。两者都需要本机安装 `agent-browser`。
 `npm run smoke` 是浏览器端到端检查（需本机安装 `agent-browser`）：启动本地服务器，验证地图打开与暂停、北杆解锁、皮卡切换、座舱视角、驾驶、4H/4L 切换以及保存刷新后的读档恢复。
