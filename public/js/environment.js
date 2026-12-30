@@ -127,8 +127,9 @@ export async function createEnvironment({ params, settings, Q, qName, status, fm
       el = Math.asin(MOON_DIR.y); warm = 0;
       su.sunPosition.value.set(0, -1, 0);
       sun.color.setRGB(0.42, 0.58, 1.0);
-      sun.intensity = 0.7 * wx.sun;
-      hemi.intensity = 0.06 * wx.env;
+      // 月光与天光略提亮：保持夜色，同时让地形起伏、车辙与站点轮廓可辨（原 0.7 / 0.06 偏黑）。
+      sun.intensity = 1.05 * wx.sun;
+      hemi.intensity = 0.12 * wx.env;
     } else {
       // simple solar path for Glamis in spring: rises E, sets W, max elevation ~62 deg
       const t = (hours - 6) / 13.6; // 0 sunrise .. 1 sunset
