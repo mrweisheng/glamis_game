@@ -40,14 +40,30 @@ export function createHudController({ hud, radar, settings, missions, parking, v
       const d = Math.hypot(car.pos.x - point.x, car.pos.z - point.z);
       // 已停在现场交互点旁时不再显示“0 米”，改为明确的状态词。
       const onsite = obj?.kind !== 'route' && !obj?.completed && d <= (tracked.interaction?.radiusM || 8);
-      const steps = tracked.route?.steps?.length || 0;
-      const stepText = obj?.kind === 'route' && steps > 1 && Number.isInteger(obj.stepIndex)
+      const isRoute = obj?.kind === 'route';
+      const steps = isRoute ? (tracked.route?.steps?.length || 0) : 0;
+      const stepText = isRoute && steps > 1 && Number.isInteger(obj.stepIndex)
         ? fmt('步骤 {i}/{n}', { i: obj.stepIndex + 1, n: steps }) : '';
+      // 目标相对车头的方位角：供任务追踪条的小箭头指示方向（关雷达/座舱模式也能看）
+      let bearing = null;
+      if (!onsite && point && d > 1) {
+        _f.set(0, 0, 1).applyQuaternion(car.quat);
+        const heading = Math.atan2(_f.x, _f.z);
+        const targetYaw = Math.atan2(point.x - car.pos.x, point.z - car.pos.z);
+        let rel = targetYaw - heading;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        bearing = rel;
+      }
       hud.setMission({
         title: T(tracked.titleKey), objective,
         distanceText: onsite ? fmt('已在现场') : formatDistance(d),
         stepText,
+        stepIndex: isRoute && Number.isInteger(obj.stepIndex) ? obj.stepIndex : -1,
+        stepTotal: steps,
+        optional: tracked.type === 'optional',
         tag: tracked.type === 'optional' ? fmt('可选 · 正在追踪') : fmt('正在追踪'),
+        bearing,
       });
     } else {
       hud.setMission(null);

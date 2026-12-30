@@ -1,6 +1,7 @@
 // 驾驶 HUD 的新增部分：追踪任务、皮卡四驱状态、停车交互提示、解锁/世界事件横幅与现场记录卡。
 // 只负责 DOM 呈现；任务、交互与四驱状态由主程序传入，不在这里写死键位字母。
 import { fmt } from './text.js';
+import { iconSvg } from './ui-icons.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,9 +31,11 @@ export class HudUI {
   constructor() {
     this.mission = $('mission-hud');
     this.missionTag = $('mission-tag');
+    this.missionPips = $('mission-pips');
     this.missionName = $('mission-name');
     this.missionObjective = $('mission-objective');
     this.missionDistance = $('mission-distance');
+    this.missionBearing = $('mission-bearing');
     this.drive = $('drive-hud');
     this.driveMode = $('drive-mode');
     this.driveHint = $('drive-hint');
@@ -41,6 +44,12 @@ export class HudUI {
     this.interactSub = $('interact-sub');
     this.interactBar = $('interact-bar');
     this.interactFill = $('interact-fill');
+    this.recordProgress = $('record-progress');
+    if (this.missionBearing) {
+      this.missionBearing.innerHTML = iconSvg('arrow', 14);
+      this._bearingSvg = this.missionBearing.querySelector('svg');
+    }
+    if (this.interact && !this.interact.dataset.mode) this.interact.dataset.mode = 'hint';
     this.banner = $('banner');
     this.bannerTitle = $('banner-title');
     this.bannerBody = $('banner-body');
@@ -51,21 +60,52 @@ export class HudUI {
     this.recordHint = $('record-hint');
     this.bannerTimer = 0;
     this.recordTimer = 0;
+    this.recordTotal = 0;
     this._missionKey = '';
+    this._pipsKey = '';
     this._driveKey = '';
     this._interactKey = '';
   }
 
   setMission(mission) {
-    const key = mission ? `${mission.tag || ''}|${mission.title}|${mission.objective}|${mission.distanceText}|${mission.stepText || ''}` : '';
+    const bearingBucket = mission && Number.isFinite(mission.bearing) ? Math.round(mission.bearing * 18) : null;
+    const key = mission
+      ? `${mission.tag || ''}|${mission.title}|${mission.objective}|${mission.distanceText}|${mission.stepText || ''}|${mission.optional ? 1 : 0}|${mission.stepIndex ?? ''}/${mission.stepTotal ?? ''}|${bearingBucket}`
+      : '';
     if (key === this._missionKey) return;
     this._missionKey = key;
     this.mission.classList.toggle('hidden', !mission);
     if (!mission) return;
-    if (this.missionTag) this.missionTag.textContent = mission.tag || fmt('正在追踪');
+    if (this.missionTag) {
+      this.missionTag.textContent = mission.tag || fmt('正在追踪');
+      this.missionTag.classList.toggle('optional', !!mission.optional);
+    }
+    // 步骤点阵：已完成步为暗琥珀，当前步高亮，其余为底线
+    if (this.missionPips) {
+      const total = Number.isInteger(mission.stepTotal) ? mission.stepTotal : 0;
+      const idx = Number.isInteger(mission.stepIndex) ? mission.stepIndex : -1;
+      const pk = total > 1 ? `${idx}/${total}` : '';
+      if (pk !== this._pipsKey) {
+        this._pipsKey = pk;
+        this.missionPips.innerHTML = '';
+        if (total > 1) {
+          for (let i = 0; i < total; i++) {
+            const dot = document.createElement('i');
+            if (i < idx) dot.className = 'done';
+            else if (i === idx) dot.className = 'on';
+            this.missionPips.append(dot);
+          }
+        }
+      }
+    }
     this.missionName.textContent = mission.title || '';
     this.missionObjective.textContent = mission.objective || '';
     this.missionDistance.textContent = [mission.distanceText, mission.stepText].filter(Boolean).join(' · ');
+    if (this.missionBearing) {
+      const hasBearing = Number.isFinite(mission.bearing);
+      this.missionBearing.classList.toggle('hidden', !hasBearing);
+      if (hasBearing && this._bearingSvg) this._bearingSvg.style.transform = `rotate(${mission.bearing}rad)`;
+    }
   }
 
   setDriveMode(state) {
@@ -74,7 +114,8 @@ export class HudUI {
     this._driveKey = key;
     this.drive.classList.toggle('hidden', !state);
     if (!state) return;
-    this.driveMode.textContent = state.mode;
+    this.driveMode.innerHTML = iconSvg('power', 15);
+    this.driveMode.append(document.createTextNode(state.mode));
     this.driveMode.classList.toggle('low', state.mode === '4L');
     this.driveHint.textContent = state.hint || '';
   }
@@ -129,9 +170,11 @@ export class HudUI {
     this.recordHint.textContent = hint;
     this.record.classList.remove('hidden');
     this.recordTimer = seconds;
+    this.recordTotal = seconds;
+    if (this.recordProgress) this.recordProgress.style.transform = 'scaleX(1)';
   }
 
-  hideRecordCard() { this.record.classList.add('hidden'); this.recordTimer = 0; }
+  hideRecordCard() { this.record.classList.add('hidden'); this.recordTimer = 0; this.recordTotal = 0; }
 
   isRecordCardOpen() { return !this.record.classList.contains('hidden'); }
 
@@ -143,6 +186,9 @@ export class HudUI {
     if (this.recordTimer > 0) {
       this.recordTimer -= dt;
       if (this.recordTimer <= 0) this.hideRecordCard();
+      else if (this.recordProgress && this.recordTotal > 0) {
+        this.recordProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, this.recordTimer / this.recordTotal))})`;
+      }
     }
   }
 }

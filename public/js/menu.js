@@ -5,6 +5,7 @@
 import { ACTIONS, loadBindings, resetBindings, assign, keyName, RESERVED_KEYS } from './controls.js';
 import { fmt } from './text.js';
 import { formatDistance } from './hud-ui.js';
+import { setIcon } from './ui-icons.js';
 
 const KEY = 'glamis-settings-v1';
 
@@ -18,6 +19,8 @@ export const DEFAULTS = {
   // 单人离线正式玩法默认关闭本地演示车辆；它只是可选沙盒能力，不影响任务、探索、解锁与存档。
   aiCount: 0, aiSkill: 1,
   radar: true, radarRange: 600, labels: true, showHelp: false,
+  // 界面与无障碍：缩放只作用于 HUD/菜单/地图侧栏，不影响 3D 画面
+  uiScale: 100, hudOpacity: 100, reduceMotion: false,
 };
 
 export function loadSettings() {
@@ -91,6 +94,10 @@ const SETTINGS_PAGE_ITEMS = [
   { key: 'radarRange', label: '雷达范围', type: 'choice', options: [[300, '300 米'], [600, '600 米'], [1200, '1.2 公里'], [2500, '2.5 公里']] },
   { key: 'labels', label: '名字标签', type: 'choice', options: [[true, '开启'], [false, '关闭']] },
   { key: 'showHelp', label: '帮助面板', type: 'choice', options: [[true, '开启'], [false, '关闭']] },
+  { type: 'section', label: '界面与无障碍' },
+  { key: 'uiScale', label: '界面缩放', type: 'choice', options: [[90, '90%'], [100, '100%'], [110, '110%'], [125, '125%']], hint: '缩放 HUD、菜单与地图侧栏的文字和控件；不影响 3D 画面与雷达内部分辨率。' },
+  { key: 'hudOpacity', label: 'HUD 不透明度', type: 'choice', options: [[60, '60%'], [80, '80%'], [100, '100%']], hint: '调节速度、任务与雷达等常驻 HUD 的透明度；交互提示与现场记录不受影响。' },
+  { key: 'reduceMotion', label: '减少动态效果', type: 'choice', options: [[false, '关闭'], [true, '开启']], hint: '关闭界面过渡动画、键帽呼吸、雷达扫描与目标脉冲。' },
   { type: 'section', label: '可选沙盒（不影响任务、探索与存档）' },
   { key: 'aiCount', label: '本地演示车辆', type: 'range', min: 0, max: 12, step: 1, fmt: v => String(v), hint: '可选沙盒：本地演示车辆默认关闭，不影响任务、探索、解锁与存档。' },
   { key: 'aiSkill', label: '本地演示驾驶风格', type: 'choice', options: [[0.75, '悠闲'], [1, '普通'], [1.3, '激进']] },
@@ -131,7 +138,7 @@ export class Menu {
   _render() {
     const r = this.root;
     r.innerHTML = '';
-    const panel = el('div', 'menu-panel');
+    const panel = el('div', 'menu-panel ui-zoomable');
     const head = el('div', 'menu-head');
     head.append(el('div', 'menu-title', '格拉米斯'));
     head.append(el('div', 'menu-crumb', this.page === 'root' ? fmt('暂停菜单') : this._pageTitle(this.page)));
@@ -246,30 +253,37 @@ export class Menu {
   }
 
   _listButton(label, sub, onClick, opts = {}) {
-    const b = el('button', 'menu-opt');
+    const b = el('button', 'menu-opt' + (opts.cls ? ' ' + opts.cls : ''));
     b.type = 'button';
-    b.append(el('strong', '', label));
-    if (sub) b.append(el('small', '', sub));
+    if (opts.icon) {
+      const ico = el('span', 'menu-ico');
+      setIcon(ico, opts.icon, 18);
+      b.append(ico);
+    }
+    const txt = el('span', 'menu-btn-text');
+    txt.append(el('strong', '', label));
+    if (sub) txt.append(el('small', '', sub));
+    b.append(txt);
     if (opts.disabled) b.disabled = true;
     b.onclick = () => onClick(b);
     return b;
   }
 
   _rootPage() {
-    const list = el('div', 'menu-list');
+    const list = el('div', 'menu-list menu-root');
     const api = this.api;
-    const add = (label, sub, fn, opts) => list.append(this._listButton(label, sub, fn, opts));
+    const add = (label, sub, icon, fn, opts = {}) => list.append(this._listButton(label, sub, fn, { ...opts, icon }));
 
-    add(fmt('继续'), null, () => this.toggle(false));
-    add(fmt('地图'), fmt('地图打开时世界已暂停'), () => { this.toggle(false); api.openMap?.(); });
-    add(fmt('任务/记录'), null, () => this._goto('missions'));
-    add(fmt('车辆'), null, () => this._goto('vehicles'));
-    add(fmt('存档槽'), null, () => this._goto('saves'));
-    add(fmt('操作与重绑定'), null, () => this._goto('controls'));
-    add(fmt('设置'), null, () => this._goto('settings'));
-    add(fmt('脱困并回到最近稳定位置'), fmt('回到最近稳定位置？不会点亮新区域。'), (b) => this._confirm(b, fmt('确认'), () => { api.recover?.(); this.toggle(false); }));
-    add(fmt('帮助'), null, () => this._goto('help'));
-    add(fmt('退出到标题'), null, (b) => this._confirm(b, fmt('确认'), () => { api.quitToTitle?.(); }));
+    add(fmt('继续'), null, 'play', () => this.toggle(false), { cls: 'menu-tile-primary menu-tile-wide' });
+    add(fmt('地图'), fmt('地图打开时世界已暂停'), 'map', () => { this.toggle(false); api.openMap?.(); });
+    add(fmt('任务/记录'), null, 'tasks', () => this._goto('missions'));
+    add(fmt('车辆'), null, 'car', () => this._goto('vehicles'));
+    add(fmt('存档槽'), null, 'archive', () => this._goto('saves'));
+    add(fmt('操作与重绑定'), null, 'keyboard', () => this._goto('controls'));
+    add(fmt('设置'), null, 'sliders', () => this._goto('settings'));
+    add(fmt('脱困并回到最近稳定位置'), fmt('回到最近稳定位置？不会点亮新区域。'), 'recover', (b) => this._confirm(b, fmt('确认'), () => { api.recover?.(); this.toggle(false); }));
+    add(fmt('帮助'), null, 'book', () => this._goto('help'));
+    add(fmt('退出到标题'), null, 'exit', (b) => this._confirm(b, fmt('确认'), () => { api.quitToTitle?.(); }), { cls: 'menu-tile-wide' });
     return list;
   }
 

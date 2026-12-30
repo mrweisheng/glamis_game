@@ -84,7 +84,7 @@ node server.js 8080
 | --- | --- |
 | `START-GAME.bat`、`start.sh` | 启动本地服务器并打开浏览器 |
 | `server.js` | 零依赖本地静态资源服务器（不含联机或服务端存档） |
-| `public/` | 游戏本体：`index.html`、`js/`、`vendor/`（three.js r186） |
+| `public/` | 游戏本体：`index.html`、`js/`、`fonts/`（本地界面字体与 OFL 许可）、`vendor/`（three.js r186） |
 | `public/data/` | 格拉米斯高程数据（`height_fine.u16`、`height_coarse.u16`、`terrain.json`） |
 | `assets/` | 车辆模型（`.glb` + `physics.json`）、车手手臂、引擎录音、沙地贴图 |
 | `assets/world/` | 任务三站、整车间棚、通用现场站、道班房与发车拱门、十主题站点、观景台/凉棚/天幕/看台/秋千/旅行房车，路牌/出生点方向路标/旧路基电线杆，以及 24 件 Poly Haven CC0 环境道具的 Blender/规范化模型（53 个 `.glb`） |
@@ -103,7 +103,9 @@ node server.js 8080
 - `camera.js`：相机模式、座舱头部防晕与鼠标环顾。
 - `input.js`：键盘输入、重绑定动作触发与驾驶输入平滑。
 - `debug-teleport.js`：`?debug` 调试传送。
-- `hud-controller.js`：任务/四驱/停车交互 HUD、速度转速、雷达与提示消息。
+- `hud-controller.js`：任务/四驱/停车交互 HUD、速度转速、方位箭头、雷达与提示消息。
+- `hud-ui.js`：HUD DOM 呈现与界面令牌（任务步骤点阵、交互键帽/进度、记录卡倒计时、图标注入）。
+- `ui-icons.js`：本地内联 SVG 图标库（24 网格、1.75px 描边，纯数据无网络依赖）。
 - `persistence.js`：3 槽快照、读档恢复与自动保存。
 - `world-asset-files.js`：世界资产 GLB 路径清单（纯数据，供运行时与 Node 测试共用）。
 - `world-assets.js`：世界建筑与设施 GLB 预加载、实例克隆、`Anchor_*` 锚点读取、牌面画布贴图与灯具材质控制。
@@ -143,6 +145,7 @@ npm run smoke
 | 内容 | 来源 | 许可 |
 | --- | --- | --- |
 | three.js r186 及插件（`public/vendor/`） | [three.js](https://github.com/mrdoob/three.js) | MIT |
+| 界面字体（`public/fonts/`） | Barlow Condensed（The Barlow Project Authors）、JetBrains Mono（The JetBrains Mono Project Authors） | SIL Open Font License 1.1（许可文本随文件存放） |
 | 沙地贴图（`assets/textures/`） | [Poly Haven](https://polyhaven.com)：Sand 03、Aerial Beach 01（Rob Tuytel） | CC0 |
 | 环境与道具模型（`assets/world/nature_*`、`prop_*`） | [Poly Haven](https://polyhaven.com)：Namaqualand 岩石/植物、箭筒树、篷布车、野餐桌、油桶等 24 件（作者见 [CREDITS](assets/third_party/CREDITS.md)） | CC0 |
 | 高程数据（`public/data/`） | USGS 3DEP（AWS Terrain Tiles 开放数据集） | 美国公有领域 |

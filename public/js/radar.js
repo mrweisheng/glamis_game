@@ -9,6 +9,7 @@ export class Radar {
     this.ctx = canvas.getContext('2d');
     this.range = 600; // metres from centre to edge
     this.terrain = terrain;
+    this.reduceMotion = false;
     this.buildRelief();
   }
 
@@ -65,12 +66,15 @@ export class Radar {
     g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = dpr;
     for (const f of [0.33, 0.66]) { g.beginPath(); g.arc(0, 0, R * f, 0, Math.PI * 2); g.stroke(); }
     g.beginPath(); g.moveTo(-R, 0); g.lineTo(R, 0); g.moveTo(0, -R); g.lineTo(0, R); g.stroke();
-    // sweep
-    const t = performance.now() / 1000 * 1.4;
-    const grad = g.createConicGradient ? g.createConicGradient(t, 0, 0) : null;
-    if (grad) {
-      grad.addColorStop(0, 'rgba(120,255,140,0.28)'); grad.addColorStop(0.12, 'rgba(120,255,140,0)'); grad.addColorStop(1, 'rgba(120,255,140,0)');
-      g.fillStyle = grad; g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
+    // sweep（暖琥珀扫描，和仪表菜单同一冷暖；减少动态时关闭）
+    const nowSec = performance.now() / 1000;
+    const t = nowSec * 1.4;
+    if (!this.reduceMotion) {
+      const grad = g.createConicGradient ? g.createConicGradient(t, 0, 0) : null;
+      if (grad) {
+        grad.addColorStop(0, 'rgba(242,182,90,0.24)'); grad.addColorStop(0.14, 'rgba(242,182,90,0)'); grad.addColorStop(1, 'rgba(242,182,90,0)');
+        g.fillStyle = grad; g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
+      }
     }
     // blips
     const cr = Math.cos(rot), sr = Math.sin(rot);
@@ -90,6 +94,13 @@ export class Radar {
           g.beginPath(); g.moveTo(8 * dpr, 0); g.lineTo(-5 * dpr, -5.5 * dpr); g.lineTo(-5 * dpr, 5.5 * dpr); g.closePath();
           g.fill(); g.stroke(); g.restore();
         } else {
+          // 150 米内给追踪目标加一圈轻微脉冲，提示“快到了”
+          const worldDist = Math.hypot(b.x - me.x, b.z - me.z);
+          if (worldDist < 150) {
+            const pulse = this.reduceMotion ? 0.55 : 0.35 + 0.35 * Math.sin(nowSec * 4.2);
+            g.beginPath(); g.arc(px, py, (9 + (this.reduceMotion ? 0 : 1.8 * Math.sin(nowSec * 4.2))) * dpr, 0, Math.PI * 2);
+            g.strokeStyle = `rgba(255,138,60,${pulse.toFixed(2)})`; g.lineWidth = 1.5 * dpr; g.stroke();
+          }
           g.save(); g.translate(px, py); g.rotate(Math.PI / 4);
           g.beginPath(); g.rect(-5 * dpr, -5 * dpr, 10 * dpr, 10 * dpr); g.fill();
           g.strokeStyle = '#fff'; g.lineWidth = 1.4 * dpr; g.stroke(); g.restore();
@@ -113,14 +124,23 @@ export class Radar {
     // me: arrow at centre
     g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 1.5 * dpr;
     g.beginPath(); g.moveTo(0, -8 * dpr); g.lineTo(6 * dpr, 7 * dpr); g.lineTo(0, 3 * dpr); g.lineTo(-6 * dpr, 7 * dpr); g.closePath(); g.fill(); g.stroke();
-    // N marker on the rim
+    // 30° 罗盘刻度（随车头旋转）+ 北向标记
     const na = rot - Math.PI / 2; // world north is -z
-    const nx = Math.cos(na) * (R - 10 * dpr), ny = Math.sin(na) * (R - 10 * dpr);
-    g.font = `bold ${11 * dpr}px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#ffcf7a'; g.fillText(fmt('北'), nx, ny);
+    g.strokeStyle = 'rgba(246,239,226,0.34)'; g.lineWidth = 1 * dpr;
+    for (let k = 0; k < 12; k++) {
+      const a = na + k * Math.PI / 6;
+      const major = k % 3 === 0;
+      const r0 = R - (major ? 7 : 4) * dpr, r1 = R - 1 * dpr;
+      g.beginPath(); g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); g.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); g.stroke();
+    }
+    const nx = Math.cos(na) * (R - 15 * dpr), ny = Math.sin(na) * (R - 15 * dpr);
+    g.font = `bold ${11 * dpr}px "Microsoft YaHei", "PingFang SC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#ffd58f'; g.fillText(fmt('北'), nx, ny);
     g.restore();
-    // rim
-    g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2 * dpr;
+    // rim：琥珀细边 + 内圈发丝线
+    g.strokeStyle = 'rgba(242,182,90,0.55)'; g.lineWidth = 1.6 * dpr;
     g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(246,239,226,0.12)'; g.lineWidth = 1 * dpr;
+    g.beginPath(); g.arc(cx, cy, R - 5 * dpr, 0, Math.PI * 2); g.stroke();
   }
 }

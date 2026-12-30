@@ -425,7 +425,20 @@ async function main() {
       case 'liveMirrors': for (const s of Object.values(vehicles)) s.model.live?.setMirrorsLive(v); break;
       case 'radarRange': radar.range = v; break;
       case 'showHelp': $('help').classList.toggle('hidden', !v); break;
+      case 'uiScale': case 'hudOpacity': case 'reduceMotion': applyUiPrefs(); break;
     }
+  }
+  // 界面缩放 / HUD 不透明度 / 减少动态：只改 CSS 变量与根类，不改 3D 渲染管线
+  const rootStyle = document.documentElement.style;
+  function applyUiPrefs() {
+    const scale = Math.min(125, Math.max(90, Number(settings.uiScale) || 100)) / 100;
+    const opacity = Math.min(100, Math.max(60, Number(settings.hudOpacity) || 100)) / 100;
+    rootStyle.setProperty('--ui-scale', String(scale));
+    rootStyle.setProperty('--ui-inv', String(1 / scale));
+    rootStyle.setProperty('--hud-opacity', String(opacity));
+    document.body.classList.toggle('reduce-motion', !!settings.reduceMotion);
+    if (radar) radar.reduceMotion = !!settings.reduceMotion;
+    viewDirty = true;
   }
   // 热键或菜单改设置：应用、保存并同步菜单显示
   function setSetting(key, v) { settings[key] = v; saveSettings(settings); applySetting(key, v); menu.refresh(key); }
@@ -436,6 +449,7 @@ async function main() {
   for (const k of ['gravity', 'grip', 'softness']) applySetting(k, settings[k]);
   applySetting('radar', settings.radar);
   applySetting('showHelp', settings.showHelp);
+  applyUiPrefs();
 
   // ---------- 任务 / 探索 / 停车交互 / 存档 / 地图 ----------
   const hud = new HudUI();

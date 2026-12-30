@@ -5,6 +5,7 @@ import { fmt, t as T } from './text.js';
 import { PLACES, placeXZ } from './places.js';
 import { EXPLORATION } from './exploration.js';
 import { MISSION_STATUS } from './mission-status.js';
+import { iconSvg } from './ui-icons.js';
 
 const HALF_WORLD = EXPLORATION.worldSize / 2;
 const MIN_ZOOM = 1, MAX_ZOOM = 24;
@@ -187,7 +188,10 @@ export class MapView {
     const side = this.side;
     const previousKey = this._focusKey;
     side.innerHTML = '';
-    side.append(el('h2', '', fmt('地图')));
+    const mapTitle = el('h2', 'map-title');
+    mapTitle.innerHTML = iconSvg('map', 18);
+    mapTitle.append(document.createTextNode(fmt('地图')));
+    side.append(mapTitle);
     this.focusables = [];
     this.groups = [];
 
@@ -222,13 +226,20 @@ export class MapView {
         const b = el('button', 'map-item');
         b.type = 'button';
         b.dataset.focusKey = `mission:${m.id}`;
-        b.append(el('strong', '', m.title));
-        b.append(el('small', '', m.tracked ? fmt('当前追踪') : (done ? fmt('已完成 · 查看现场记录') : fmt('可追踪'))));
+        const mIco = el('span', 'map-item-ico');
+        mIco.innerHTML = done ? iconSvg('check', 15) : (m.tracked ? iconSvg('target', 15) : (m.type === 'optional' ? iconSvg('pin', 15) : iconSvg('flag', 15)));
+        b.append(mIco);
+        const head = el('span', 'map-item-head');
+        head.append(el('strong', '', m.title));
+        head.append(el('em', 'map-badge', m.tracked ? fmt('追踪中') : (done ? fmt('已完成') : fmt('可追踪'))));
+        b.append(head);
         if (!done) {
-          const meta = [];
+          const meta = [m.type === 'optional' ? fmt('可选') : fmt('主线')];
           if (m.landmark) meta.push(fmt('地标：{name}', { name: m.landmark }));
           if (Number.isFinite(m.distanceM)) meta.push(state.formatDistance(m.distanceM));
-          if (meta.length) b.append(el('small', '', meta.join(' · ')));
+          b.append(el('small', '', meta.join(' · ')));
+        } else {
+          b.append(el('small', '', this._recordId === m.id ? fmt('点按收起记录') : fmt('查看现场记录')));
         }
         if (!done) {
           b.onclick = () => {
@@ -272,7 +283,13 @@ export class MapView {
       const b = el('button', 'map-item');
       b.type = 'button';
       b.dataset.focusKey = `vehicle:${v.id}`;
-      b.append(el('strong', '', v.name));
+      const vIco = el('span', 'map-item-ico');
+      vIco.innerHTML = iconSvg(v.id === 'pickup' ? 'pickup' : 'car', 15);
+      b.append(vIco);
+      const vHead = el('span', 'map-item-head');
+      vHead.append(el('strong', '', v.name));
+      if (v.current) vHead.append(el('em', 'map-badge tracked', fmt('当前')));
+      b.append(vHead);
       b.append(el('small', '', v.current ? fmt('当前车辆') : (v.unlocked ? fmt('切换车辆') : fmt('完成北杆通电解锁'))));
       if (v.unlocked && v.known && Number.isFinite(v.x) && Number.isFinite(v.z)) b.append(el('small', '', fmt('位置 {x}, {z}{mode}', { x: Math.round(v.x), z: Math.round(v.z), mode: v.driveMode ? ` · ${v.driveMode}` : '' })));
       if (!v.unlocked) {
@@ -288,7 +305,7 @@ export class MapView {
     }
     this.groups.push({ key: 'vehicles', start: vStart, end: this.focusables.length, buttons: vehicleButtons });
 
-    const closeBtn = el('button', 'map-item', fmt('返回'));
+    const closeBtn = el('button', 'map-item map-close', fmt('返回'));
     closeBtn.type = 'button';
     closeBtn.dataset.focusKey = 'close';
     closeBtn.onclick = () => { state.onClose?.(); this.close(); };
@@ -446,9 +463,9 @@ export class MapView {
     for (let i = 0; i < bitmap.length; i++) {
       const explored = bitmap[i] === 1;
       const o = i * 4;
-      // 未探索区域：深色淡黑雾（保留约 15% 的粗轮廓可见）；已探索区域：完全透明，露出地形浮雕。
-      img.data[o] = 10; img.data[o + 1] = 7; img.data[o + 2] = 5;
-      img.data[o + 3] = explored ? 0 : 200;
+      // 未探索区域：墨色淡雾（保留约 15% 的粗轮廓可见）；已探索区域：完全透明，露出纸面地形晕渲。
+      img.data[o] = 34; img.data[o + 1] = 25; img.data[o + 2] = 17;
+      img.data[o + 3] = explored ? 0 : 208;
     }
     ctx.putImageData(img, 0, 0);
     this._fogExploration = exploration;
@@ -482,12 +499,14 @@ export class MapView {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const k = j * N + i;
       const e = (H[k] - hmin) / span;
-      // 西北方向光照的 hillshade，让沙丘脊线与碗地在地图上可读
+      // 测绘纸风格：暖沙纸底 + 深褐墨水晕渲（西北光），让沙丘脊线与碗地像手绘地形图
       const shade = clamp(0.68 + (-DX[k] * 0.72 - DZ[k] * 0.72) * 1.15, 0.28, 1.5);
+      const ink = clamp((1.45 - shade) / 1.2, 0, 1) * 0.88;
       const o = k * 4;
-      d[o] = clamp((128 + 104 * e) * shade, 0, 255);
-      d[o + 1] = clamp((100 + 82 * e) * shade, 0, 255);
-      d[o + 2] = clamp((66 + 56 * e) * shade, 0, 255);
+      const lift = 1 - e * 0.06;
+      d[o] = clamp((244 * (1 - ink) + 138 * ink) * lift, 0, 255);
+      d[o + 1] = clamp((234 * (1 - ink) + 106 * ink) * lift, 0, 255);
+      d[o + 2] = clamp((214 * (1 - ink) + 68 * ink) * lift, 0, 255);
       d[o + 3] = 255;
     }
     g.putImageData(img, 0, 0);
@@ -528,10 +547,12 @@ export class MapView {
         const sm = this.terrainData.sample(x, z);
         const e = clamp((sm.h - range.min) / elevSpan, 0, 1);
         const shade = clamp(0.68 + (-sm.dx * 0.72 - sm.dz * 0.72) * 1.15, 0.28, 1.5);
+        const ink = clamp((1.45 - shade) / 1.2, 0, 1) * 0.88;
         const o = (j * N + i) * 4;
-        d[o] = clamp((128 + 104 * e) * shade, 0, 255);
-        d[o + 1] = clamp((100 + 82 * e) * shade, 0, 255);
-        d[o + 2] = clamp((66 + 56 * e) * shade, 0, 255);
+        const lift = 1 - e * 0.06;
+        d[o] = clamp((244 * (1 - ink) + 138 * ink) * lift, 0, 255);
+        d[o + 1] = clamp((234 * (1 - ink) + 106 * ink) * lift, 0, 255);
+        d[o + 2] = clamp((214 * (1 - ink) + 68 * ink) * lift, 0, 255);
         // 瓦片本身按 32 m 探索格裁透明，避免高清纹理在未探索区透出矩形边界。
         d[o + 3] = (!exploration?.isExploredAt || exploration.isExploredAt(x, z)) ? 255 : 0;
       }
@@ -619,19 +640,19 @@ export class MapView {
       const lay = this._tagLayout(ctx, tag.text, tag.x, tag.y, tag, occupied, clip);
       if (!lay) continue;
       if (lay.leader) {
-        ctx.strokeStyle = 'rgba(255,207,122,.35)';
+        ctx.strokeStyle = 'rgba(74,55,34,.5)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(tag.x, tag.y);
         ctx.lineTo(lay.tx + lay.tw / 2, lay.ty + lay.th / 2);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(14,9,6,0.86)';
+      ctx.fillStyle = 'rgba(247,239,221,0.94)';
       ctx.fillRect(lay.tx, lay.ty, lay.tw, lay.th);
-      ctx.strokeStyle = 'rgba(255,207,122,0.25)';
+      ctx.strokeStyle = 'rgba(74,55,34,0.42)';
       ctx.lineWidth = 1;
       ctx.strokeRect(lay.tx + 0.5, lay.ty + 0.5, lay.tw - 1, lay.th - 1);
-      ctx.fillStyle = tag.color || '#ffcf7a';
+      ctx.fillStyle = tag.color || '#3d2c1c';
       ctx.font = `${tag.bold ? '700 ' : ''}12px ${FONT}`;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillText(tag.text, lay.tx + 5, lay.ty + lay.th / 2 + 1);
@@ -645,11 +666,12 @@ export class MapView {
     const w = Math.max(200, wrap.clientWidth), h = Math.max(200, wrap.clientHeight);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#0b0705';
+    // 深墨台面 → 中央铺一张测绘图纸
+    ctx.fillStyle = '#17110b';
     ctx.fillRect(0, 0, w, h);
 
-    const size = Math.min(w, h) - 24;
-    const ox = (w - size) / 2, oy = (h - size) / 2;
+    const size = Math.min(w, h) - 32;
+    const ox = Math.round((w - size) / 2), oy = Math.round((h - size) / 2);
     const span = EXPLORATION.worldSize / this.zoom;
     const scale = size / span;
     const x0 = this.centerX - span / 2, z0 = this.centerZ - span / 2;
@@ -657,9 +679,16 @@ export class MapView {
     const toY = (z) => oy + (z - z0) * scale;
     this.view = { ox, oy, size, scale, x0, z0 };
 
+    // 图纸投影
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#efe3cb';
+    ctx.fillRect(ox, oy, size, size);
+    ctx.restore();
+
     ctx.save();
     ctx.beginPath(); ctx.rect(ox, oy, size, size); ctx.clip();
-    ctx.fillStyle = '#15100b'; ctx.fillRect(ox, oy, size, size);
+    ctx.fillStyle = '#efe3cb'; ctx.fillRect(ox, oy, size, size);
 
     // 地形底图 + 探索迷雾
     const relief = this._ensureRelief();
@@ -669,29 +698,54 @@ export class MapView {
     this._drawLocalDetail(ctx, state, { toX, toY, scale });
     ctx.drawImage(this._drawFog(state.exploration), dx, dy, ds, ds);
 
-    // 任务标记与标签
+    // 测绘方格网与边缘刻度
+    ctx.strokeStyle = 'rgba(64,46,28,.14)'; ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const gx = ox + size * i / 4, gy = oy + size * i / 4;
+      ctx.beginPath(); ctx.moveTo(gx + .5, oy); ctx.lineTo(gx + .5, oy + size);
+      ctx.moveTo(ox, gy + .5); ctx.lineTo(ox + size, gy + .5); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(58,42,26,.5)';
+    for (let i = 0; i <= 16; i++) {
+      const t = ox + size * i / 16;
+      const len = i % 4 === 0 ? 7 : 4;
+      ctx.beginPath(); ctx.moveTo(t, oy); ctx.lineTo(t, oy + len);
+      ctx.moveTo(t, oy + size); ctx.lineTo(t, oy + size - len);
+      ctx.moveTo(ox, oy + size * i / 16); ctx.lineTo(ox + len, oy + size * i / 16);
+      ctx.moveTo(ox + size, oy + size * i / 16); ctx.lineTo(ox + size - len, oy + size * i / 16); ctx.stroke();
+    }
+
+    // 任务标记与标签（主线圆点 / 可选三角 / 追踪菱形；形状+颜色双编码）
     const clip = { ox, oy, size };
     const tags = [];
+    const ink = '#2a2118';
     for (const m of state.missions) {
       const marker = m.objectivePoint || m.position;
       if (!marker) continue;
       const done = m.status === MISSION_STATUS.COMPLETED;
+      const optional = m.type === 'optional';
       const x = toX(marker.x), y = toY(marker.z);
       if (x < ox - 20 || x > ox + size + 20 || y < oy - 20 || y > oy + size + 20) continue;
-      ctx.beginPath();
-      ctx.arc(x, y, m.tracked ? 6.5 : 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = done ? 'rgba(160,170,160,.65)' : (m.tracked ? '#ff7a3c' : '#ffcf7a');
-      ctx.fill();
-      ctx.strokeStyle = m.tracked ? '#fff' : 'rgba(0,0,0,.7)';
-      ctx.lineWidth = m.tracked ? 2 : 1.2;
-      ctx.stroke();
-      if (m.tracked) {
-        ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255,122,60,.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+      if (done) {
+        ctx.fillStyle = 'rgba(92,116,88,.85)';
+        ctx.strokeStyle = ink; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.rect(x - 4, y - 4, 8, 8); ctx.fill(); ctx.stroke();
+      } else if (m.tracked) {
+        ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(196,72,18,.78)'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#d24f16'; ctx.strokeStyle = ink; ctx.lineWidth = 1.4;
+        ctx.fillRect(-5.5, -5.5, 11, 11); ctx.strokeRect(-5.5, -5.5, 11, 11); ctx.restore();
+      } else if (optional) {
+        ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x + 6.5, y + 5); ctx.lineTo(x - 6.5, y + 5); ctx.closePath();
+        ctx.fillStyle = '#3f7f7a'; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 1.2; ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#c9761f'; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 1.2; ctx.stroke();
       }
       if (this.zoom >= 2.2 || m.tracked) {
         const text = done ? `${m.title} · 已完成` : (m.tracked ? `${m.title} · 追踪中` : m.title);
-        const color = done ? '#b9c9b9' : (m.tracked ? '#ffb37a' : '#ffcf7a');
+        const color = done ? '#5e6657' : (m.tracked ? '#a8420e' : (optional ? '#2c6662' : '#3d2c1c'));
         tags.push({ text, x, y, color, bold: m.tracked, priority: m.tracked ? 1 : (done ? 4 : 2) });
       }
     }
@@ -706,14 +760,14 @@ export class MapView {
         if (missionPts.some((m) => Math.hypot(m.x - p.x, m.z - p.z) < 40)) continue;
         const x = toX(p.x), y = toY(p.z);
         if (x < ox + 6 || x > ox + size - 6 || y < oy + 6 || y > oy + size - 6) continue;
-        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(220,196,150,.75)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(74,55,34,.7)'; ctx.fill();
         const name = T('place.' + pl.id) || pl.name;
-        if (this.zoom >= 1.8) tags.push({ text: name, x, y, color: '#d8c7a8', priority: 3 });
+        if (this.zoom >= 1.8) tags.push({ text: name, x, y, color: '#5e4a34', priority: 3 });
       }
     }
 
-    // 两车位置：当前车带朝向箭头，另一辆在已解锁且位置已知时显示
+    // 两车位置：当前车墨色箭头 + 纸色描边，另一辆青蓝圆点
     for (const v of state.vehicles) {
       if (!v.known) continue;
       const x = toX(v.x), y = toY(v.z);
@@ -725,48 +779,62 @@ export class MapView {
         ctx.rotate(Math.atan2(Math.sin(yaw), Math.cos(yaw)) * -1 + Math.PI);
         ctx.beginPath();
         ctx.moveTo(0, -10); ctx.lineTo(7, 8); ctx.lineTo(0, 4); ctx.lineTo(-7, 8); ctx.closePath();
-        ctx.fillStyle = '#ffffff'; ctx.fill();
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = '#231910'; ctx.fill();
+        ctx.strokeStyle = '#f7edda'; ctx.lineWidth = 1.8; ctx.stroke();
         ctx.restore();
-        if (this.zoom >= 2.2) tags.push({ text: fmt('当前车辆'), x, y, color: '#ffffff', bold: true, priority: 0 });
+        if (this.zoom >= 2.2) tags.push({ text: fmt('当前车辆'), x, y, color: '#231910', bold: true, priority: 0 });
       } else {
         ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2);
-        ctx.fillStyle = v.unlocked ? '#7cd4ff' : 'rgba(124,212,255,.35)';
+        ctx.fillStyle = v.unlocked ? '#1f5f86' : 'rgba(31,95,134,.35)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1.2; ctx.stroke();
-        if (this.zoom >= 2.2) tags.push({ text: `${v.name}${v.driveMode ? ` · ${v.driveMode}` : ''}`, x, y, color: '#9fe0ff', priority: 2 });
+        ctx.strokeStyle = '#f7edda'; ctx.lineWidth = 1.2; ctx.stroke();
+        if (this.zoom >= 2.2) tags.push({ text: `${v.name}${v.driveMode ? ` · ${v.driveMode}` : ''}`, x, y, color: '#1f5f86', priority: 2 });
       }
     }
     const reserved = [
       { x: 0, y: 0, w: 240, h: 34 },
       { x: 0, y: h - 108, w: 360, h: 108 },
-      { x: ox + size - 42, y: oy + 2, w: 40, h: 28 },
+      { x: ox + size - 52, y: oy + 2, w: 50, h: 62 },
       { x: ox + size - 178, y: oy + size - 58, w: 176, h: 56 },
     ];
     this._drawTags(ctx, tags, clip, reserved);
 
-    // 指北与动态比例尺
-    ctx.fillStyle = '#ffcf7a';
-    ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-    ctx.fillText(fmt('北'), ox + size - 10, oy + 8);
+    // 指北针（右上角，墨线圈 + 橙针）
+    const ncx = ox + size - 28, ncy = oy + 30;
+    ctx.strokeStyle = 'rgba(64,46,28,.55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(ncx, ncy, 13, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ncx, ncy - 15); ctx.lineTo(ncx, ncy - 3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ncx - 4.5, ncy + 1); ctx.lineTo(ncx, ncy - 11); ctx.lineTo(ncx + 4.5, ncy + 1); ctx.closePath();
+    ctx.fillStyle = '#a8420e'; ctx.fill();
+    ctx.fillStyle = '#3d2c1c'; ctx.font = `700 10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(fmt('北'), ncx, ncy + 6);
+
+    // 动态比例尺（右下角，墨线 + 刻度）
     const nice = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
     const barM = nice.find((d) => d * scale >= 70) || nice[nice.length - 1];
     const barPx = barM * scale;
-    const bx = ox + size - 16 - barPx, by = oy + size - 18;
+    const bx = ox + size - 16 - barPx, by = oy + size - 16;
     const label = barM >= 1000 ? fmt('{v} 公里', { v: barM / 1000 }) : fmt('{v} 米', { v: barM });
-    ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(247,239,221,.9)'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.stroke();
-    ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.moveTo(bx, by - 5); ctx.lineTo(bx, by + 5); ctx.moveTo(bx + barPx, by - 5); ctx.lineTo(bx + barPx, by + 5); ctx.stroke();
+    ctx.strokeStyle = '#3d2c1c'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barPx, by);
+    ctx.moveTo(bx, by - 5); ctx.lineTo(bx, by + 5); ctx.moveTo(bx + barPx, by - 5); ctx.lineTo(bx + barPx, by + 5);
+    ctx.moveTo(bx + barPx / 2, by - 3); ctx.lineTo(bx + barPx / 2, by + 3); ctx.stroke();
     ctx.font = `12px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(label, bx + barPx - 1, by - 7);
-    ctx.fillStyle = '#ffcf7a'; ctx.fillText(label, bx + barPx - 2, by - 8);
+    ctx.fillStyle = '#3d2c1c'; ctx.fillText(label, bx + barPx, by - 8);
     ctx.restore();
 
-    // 地图边框
-    ctx.strokeStyle = 'rgba(255,207,122,.35)';
-    ctx.lineWidth = 1;
+    // 图框：双线墨框 + 四角角规
+    ctx.strokeStyle = 'rgba(42,33,24,.75)'; ctx.lineWidth = 1.2;
     ctx.strokeRect(ox + 0.5, oy + 0.5, size - 1, size - 1);
+    ctx.strokeStyle = 'rgba(42,33,24,.3)'; ctx.lineWidth = 1;
+    ctx.strokeRect(ox + 4.5, oy + 4.5, size - 9, size - 9);
+    ctx.strokeStyle = 'rgba(232,214,184,.55)'; ctx.lineWidth = 1;
+    for (const [px, py, sx, sy] of [[ox, oy, -1, -1], [ox + size, oy, 1, -1], [ox, oy + size, -1, 1], [ox + size, oy + size, 1, 1]]) {
+      ctx.beginPath(); ctx.moveTo(px + sx * 16, py); ctx.lineTo(px + sx * 6, py);
+      ctx.moveTo(px, py + sy * 16); ctx.lineTo(px, py + sy * 6); ctx.stroke();
+    }
 
     if (this.legend) {
       this.legend.innerHTML = '';
@@ -781,8 +849,8 @@ export class MapView {
       };
       this.legend.append(
         row(['explored', fmt('已探索地形')], ['fog', fmt('未探索迷雾')]),
+        row(['main', fmt('主线任务')], ['optional', fmt('可选任务')], ['target', fmt('追踪目标')]),
         row(['car', fmt('当前车辆')], ['other', fmt('另一辆车')]),
-        row(['mission', fmt('已发现任务')], ['target', fmt('追踪目标')]),
         el('div', 'legend-note', fmt('不提供自动寻路')),
       );
     }
