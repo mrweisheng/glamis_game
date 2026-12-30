@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MISSION_DATA, MISSION_IDS } from '../public/js/mission-data.js';
+import { MISSION_DATA, MISSION_IDS, MISSION_BY_ID } from '../public/js/mission-data.js';
 import {
   MissionSystem, MISSION_STATUS, MAIN_BATCH_RULES,
 } from '../public/js/missions.js';
@@ -97,7 +97,7 @@ test('批次 2 在批次 1 任意完成两个后开放', () => {
   missions.complete('M03');
   assert.equal(missions.isBatchOpen(2), true);
   assert.deepEqual(missions.getAvailableMainIds(), ['M02', 'M04', 'M05']);
-  missions.complete('M04');
+  completeWithRoute(missions, 'M04');
   assert.equal(missions.isBatchOpen(3), true);
   assert.equal(missions.getStatus('M06'), MISSION_STATUS.AVAILABLE);
   assert.deepEqual(missions.getAvailableMainIds(), ['M02', 'M05', 'M06']);
@@ -124,7 +124,7 @@ test('related main mission can discover optional mission', () => {
   assert.equal(missions.getStatus('O03'), MISSION_STATUS.HIDDEN);
   completeWithRoute(missions, 'M01');
   missions.complete('M03');
-  missions.complete('M04');
+  completeWithRoute(missions, 'M04');
   assert.equal(missions.getStatus('O03'), MISSION_STATUS.AVAILABLE);
 });
 
@@ -201,4 +201,17 @@ test('现场线索（scene_clue）按设施锚点半径发现，已发现后不�
   assert.ok(o03.discovery.methods.includes('proximity'));
   const prox = missions.checkProximity(o03.position.x + o03.discovery.radiusM - 1, o03.position.z, 4);
   assert.ok(prox.some((e) => e.missionId === 'O03' && e.method === 'proximity'));
+});
+
+test('M04 路线目标：getObjective 跟随路线阶段，未走通路线不能结算', () => {
+  const missions = new MissionSystem();
+  completeWithRoute(missions, 'M01');
+  missions.complete('M03');
+  assert.equal(missions.isBatchOpen(2), true);
+  const m04 = MISSION_BY_ID.M04;
+  const o0 = missions.getObjective('M04');
+  assert.equal(o0.kind, 'route');
+  assert.equal(o0.text, m04.route.steps[0].objectiveText);
+  assert.equal(o0.canInteract, false);
+  assert.equal(missions.complete('M04').reason, 'mission.routeIncomplete');
 });

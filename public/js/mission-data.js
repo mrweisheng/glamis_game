@@ -140,6 +140,36 @@ export const MISSION_DATA = Object.freeze([
     interaction: { point: { x: -467, z: -2865 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     // 岔路指向板朝向来车方向（赛道现场，带动画机构）
     propAnchor: { x: -467, z: -2865, yaw: 0.60 },
+    // M04 第二体验样板（候选路线，待两车四向实车定稿）：
+    // 沿旧路来向（东南→西北）先过第一道错位旗口，再顺弯转向 40° 过第二道旗口，
+    // 最后进入岔口 22 m 圈，到指示板旁 8 m 内停稳按交互键。门宽 28 m，允许慢开。
+    // 地形采样（TerrainData.sample）：G1 中点坡度 3.9°、两端 7.5°/7.2°；G2 中点 3.0°、
+    // 两端 3.8°/3.1°；G1→G2 最大坡度 7.1°；G2→岔口 70 m 最大坡度 7.5°；该线最大纵坡约 10%。
+    route: {
+      version: 1, calibration: 'candidate', maxStepM: 180,
+      steps: [
+        {
+          id: 'm04-entry', objectiveText: '沿旧路驶入第一道错位旗口',
+          targets: [{
+            id: 'm04-entry-gate', kind: 'gate',
+            a: { x: -451.6, z: -2737.9 }, b: { x: -428.5, z: -2753.8 },
+            normal: { x: -0.565, z: -0.825 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'm04-turn', objectiveText: '顺着弯道转过第二道旗口',
+          targets: [{
+            id: 'm04-turn-gate', kind: 'gate',
+            a: { x: -487.9, z: -2796.8 }, b: { x: -460.1, z: -2794.0 },
+            normal: { x: 0.0997, z: -0.995 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'm04-junction', objectiveText: '到岔路指示板旁停稳',
+          targets: [{ id: 'm04-junction-zone', kind: 'circle', center: { x: -467, z: -2865 }, radius: 22 }],
+        },
+      ],
+    },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.m04.doglegPassageMarked'], canCompleteEarly: true,
     recordText: '转过第二道弯，道班房在平原那头。',

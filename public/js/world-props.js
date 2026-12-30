@@ -740,6 +740,37 @@ function makeBrakeBoards(terrainData, gate) {
   return root;
 }
 
+// 路线门旗：按 mission-data 的 gate 端点摆旗杆（两道错位门各两根），让玩家看到的就是判定门。
+function makeRouteGateFlags(terrainData, mission) {
+  const root = new THREE.Group();
+  root.name = `${mission.id.toLowerCase()}-route-gate-flags`;
+  const gates = [];
+  for (const step of mission.route?.steps || []) {
+    for (const target of step.targets || []) {
+      if (target.kind === 'gate' && target.a && target.b) gates.push(target);
+    }
+  }
+  if (!gates.length) return root;
+  const mats = commonMaterials();
+  const flagMat = new THREE.MeshBasicMaterial({ color: 0xf4efe2, side: THREE.DoubleSide });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xff6a24, side: THREE.DoubleSide });
+  for (const gate of gates) {
+    for (const end of [gate.a, gate.b]) {
+      const marker = new THREE.Group();
+      marker.name = `${mission.id.toLowerCase()}-route-gate-flag`;
+      marker.position.set(end.x, terrainData.height(end.x, end.z) + 0.02, end.z);
+      cyl(marker, mats.concrete, 0.30, 0.42, 0.30, 0, 0.15, 0, 0, 0, 0, 10);
+      cyl(marker, mats.metal, 0.05, 0.075, 4.4, 0, 2.2, 0, 0, 0, 0, 8);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.6), flagMat);
+      flag.position.set(0.65, 3.85, 0); marker.add(flag);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.6), stripeMat);
+      stripe.position.set(0.18, 3.85, 0.006); marker.add(stripe);
+      root.add(marker);
+    }
+  }
+  return root;
+}
+
 export function createWorldProps({ scene, terrainData, missions, landmarkSpots = null }) {
   const root = new THREE.Group();
   root.name = 'world-props';
@@ -837,6 +868,12 @@ export function createWorldProps({ scene, terrainData, missions, landmarkSpots =
         root.add(marker);
       }
     }
+  }
+
+  // M04 候选路线门旗：与判定门共用端点（M01 有自己的橙旗门；M02 的门由出口分支牌承担）。
+  {
+    const m04 = MISSION_DATA.find((m) => m.id === 'M04');
+    if (m04?.route) root.add(makeRouteGateFlags(terrainData, m04));
   }
 
   const LAMP = {

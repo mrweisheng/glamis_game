@@ -210,3 +210,48 @@ test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经
   assert.equal(reenter.state.ownerVehicleId, 'pickup');
   assert.equal(reenter.state.branchId, null, '重新从入口开始时必须清掉旧出口分支');
 });
+
+test('M04 Dogleg 候选路线：错位双门后进岔口，绕过门或逆行不完成', () => {
+  const m04 = MISSION_BY_ID.M04;
+  assert.ok(m04.route, 'M04 应带路线判定');
+  assert.deepEqual(validateRouteDefinition(m04.route), []);
+  const [entryStep, turnStep, junctionStep] = m04.route.steps;
+  const g1 = entryStep.targets[0], g2 = turnStep.targets[0], zone = junctionStep.targets[0];
+  const mid = (g) => ({ x: (g.a.x + g.b.x) / 2, z: (g.a.z + g.b.z) / 2 });
+  const c1 = mid(g1), c2 = mid(g2);
+  const d1 = g1.normal, d2 = g2.normal;
+  const before1 = { x: c1.x - d1.x * 30, z: c1.z - d1.z * 30 };
+  const after2 = { x: c2.x + d2.x * 20, z: c2.z + d2.z * 20 };
+
+  const walk = (points) => {
+    let state = normalizeRouteState(m04.route);
+    let prev = points[0], events = [];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+      for (let k = 1; k <= n; k++) {
+        const curr = { x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n };
+        const res = stepRouteProgress({ route: m04.route, state, vehicleId: 'sandrail', prev, curr, dt: 0.02, grounded: true });
+        if (res.changed) { state = res.state; events.push(...res.events); }
+        prev = curr;
+      }
+    }
+    return { state, events };
+  };
+
+  const good = walk([before1, c1, c2, after2, zone.center]);
+  assert.equal(good.state.completed, true);
+  assert.deepEqual(
+    good.events.filter((e) => e.type === ROUTE_EVENT.STEP).map((e) => e.stepId),
+    ['m04-entry', 'm04-turn', 'm04-junction'],
+  );
+  assert.ok(good.events.some((e) => e.type === ROUTE_EVENT.COMPLETED));
+
+  const reverse = walk([zone.center, c2, c1, before1]);
+  assert.equal(reverse.state.completed, false, '反向穿过不能完成');
+  assert.equal(reverse.state.stepIndex, 0);
+
+  const skipTurn = walk([before1, c1, zone.center]);
+  assert.equal(skipTurn.state.completed, false, '只过第一道门直接到岔口不能完成');
+  assert.equal(skipTurn.state.stepIndex, 1);
+});

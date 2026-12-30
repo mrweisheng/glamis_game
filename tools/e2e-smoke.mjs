@@ -153,6 +153,7 @@ async function main() {
       pickupCockpitLight: window.__game.vehicles.pickup.model.live?.cockpitLight !== undefined,
       pickupPrewarm: window.__game.pickupPrewarm?.ran === true,
       m01GateFlagsAligned: (() => { const gate = window.__game.missions.getMission('M01').route.steps[0].targets[0]; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === 'm01-route-gate-flag') flags.push(o); }); const ends = [gate.a, gate.b]; return flags.length === 2 && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); })(),
+      m04GateFlagsAligned: (() => { const route = window.__game.missions.getMission('M04').route; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === 'm04-route-gate-flag') flags.push(o); }); const ends = route ? route.steps.flatMap((st) => st.targets.filter((x) => x.kind === 'gate')).flatMap((g) => [g.a, g.b]) : []; return ends.length === 4 && flags.length === 4 && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); })(),
       northLayout: (() => { const g = window.__game, p = g.worldProps.props.find((x) => x.mission.id === 'M03'); const c = p?.carportInfo || {}; const v = g.vehicles.pickup.car.pos; return { covered: Math.hypot((c.centerX ?? 9999) - v.x, (c.centerZ ?? 9999) - v.z) < 0.05, width: c.bayWidth, length: c.bayLength, clearance: c.eaveClearance, lamps: c.lampCount, servicePoles: p?.serviceInfo?.poleCount, cableSegments: p?.serviceInfo?.cableSegments, light: !!p?.shelterLight }; })(),
       m01BrakeBoards: window.__game.worldProps.root.getObjectByName('m01-brake-boards')?.children?.length || 0,
       m02Detail: window.__game.worldProps.props.find((x) => x.mission.id === 'M02')?.details || null,
@@ -184,6 +185,7 @@ async function main() {
   if (!s.northSite.anchorFinite || !s.northSite.hasLight) fail('M03 北杆坐标锚与点光未分开保存: ' + setup);
   if (s.pickupCockpitLight) fail('皮卡风挡前视不应创建零强度座舱点光: ' + setup);
   if (!s.m01GateFlagsAligned) fail('M01 可见高旗未与路线真门端点对齐: ' + setup);
+  if (!s.m04GateFlagsAligned) fail('M04 两道错位旗门未与路线判定端点对齐: ' + setup);
   if (!s.northLayout.covered || s.northLayout.width < 4.2 || s.northLayout.length < 6.4 || s.northLayout.clearance < 3 || s.northLayout.lamps !== 2 || s.northLayout.servicePoles !== 2 || s.northLayout.cableSegments < 7 || !s.northLayout.light) fail('M03 车棚/电缆/灯与皮卡出场位未对齐: ' + JSON.stringify(s.northLayout));
   if (s.m01BrakeBoards !== 2) fail('M01 旗口前缺少两组提前收油折角板: ' + s.m01BrakeBoards);
   if (!s.m02Detail || s.m02Detail.pipeMeshes !== 2 || !(s.m02Detail.reflectorThickness > 0.03)) fail('M02 连续管路或双面反光板构造不完整: ' + JSON.stringify(s.m02Detail));
@@ -459,6 +461,63 @@ async function main() {
   ab(['press', 'Enter']);
   await sleep(250);
   if (evalJs(`window.__game.titleScreen.isOpen()`)) fail('从标题页再次进入失败');
+
+  // M04 候选路线（第二体验样板）：错位双门 → 22 m 岔口圈 → 指示板旁停稳按 F。
+  {
+    const m04Gate = JSON.parse(evalJs(`JSON.stringify((() => {
+      const route = window.__game.missions.getMission('M04').route;
+      return { g1: route.steps[0].targets[0], g2: route.steps[1].targets[0], zone: route.steps[2].targets[0] };
+    })())`));
+    const mid = (g) => ({ x: (g.a.x + g.b.x) / 2, z: (g.a.z + g.b.z) / 2 });
+    const resetTo = (p, yaw) => evalJs(`(() => { window.__game.car.reset(${p.x}, ${p.z}, ${yaw}); return true; })()`);
+    const c1 = mid(m04Gate.g1), c2 = mid(m04Gate.g2);
+    const n1 = m04Gate.g1.normal, n2 = m04Gate.g2.normal;
+
+    // 未经旗门直接到岔口：路线不应推进
+    resetTo(m04Gate.zone.center, 0);
+    await sleep(300);
+    const m04Direct = JSON.parse(evalJs(`JSON.stringify(window.__game.missions.getRouteState('M04'))`));
+    if (m04Direct.completed || m04Direct.stepIndex !== 0) fail('M04 未经旗门直接到岔口不应推进路线: ' + JSON.stringify(m04Direct));
+
+    // 第一道错位旗门
+    resetTo({ x: c1.x - n1.x * 16, z: c1.z - n1.z * 16 }, 0);
+    await sleep(300);
+    resetTo({ x: c1.x + n1.x * 16, z: c1.z + n1.z * 16 }, 0);
+    await sleep(300);
+    let m04State = JSON.parse(evalJs(`JSON.stringify(window.__game.missions.getRouteState('M04'))`));
+    if (m04State.stepIndex !== 1) fail('M04 过第一道旗门后应进入第二步: ' + JSON.stringify(m04State));
+
+    // 第二道错位旗门（转向约 40°）
+    resetTo({ x: c2.x - n2.x * 16, z: c2.z - n2.z * 16 }, 0);
+    await sleep(300);
+    resetTo({ x: c2.x + n2.x * 16, z: c2.z + n2.z * 16 }, 0);
+    await sleep(300);
+    m04State = JSON.parse(evalJs(`JSON.stringify(window.__game.missions.getRouteState('M04'))`));
+    if (m04State.stepIndex !== 2) fail('M04 过第二道旗门后应进入岔口阶段: ' + JSON.stringify(m04State));
+
+    // 岔口圈 → 停稳 → 按 F
+    resetTo(m04Gate.zone.center, 0);
+    await sleep(400);
+    const m04AtJunction = JSON.parse(evalJs(`JSON.stringify({
+      route: window.__game.missions.getRouteState('M04'),
+      parking: window.__game.parking.getState().state,
+      target: window.__game.parking.getState().target?.id || null,
+    })`));
+    if (!m04AtJunction.route?.completed) fail('M04 进入岔口 22 m 圈后路线应完成: ' + JSON.stringify(m04AtJunction));
+    if (m04AtJunction.parking !== 'ready' || m04AtJunction.target !== 'M04') fail('M04 岔口停稳后应开放现场交互: ' + JSON.stringify(m04AtJunction));
+    evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);
+    await sleep(200);
+    evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' })); true`);
+    let m04Status = '';
+    for (let i = 0; i < 24; i++) {
+      await sleep(250);
+      m04Status = evalJs(`window.__game.missions.getStatus('M04')`);
+      if (m04Status === 'completed') break;
+    }
+    if (m04Status !== 'completed') fail('M04 岔口指示板交互未完成: ' + m04Status);
+    const m04Record = evalJs(`window.__game.menu.api.getMissionRecord('M04')?.body || ''`);
+    if (!m04Record.includes('道班房')) fail('M04 完成记录未保留: ' + m04Record);
+  }
 
   // 渲染上下文丢失：必须锁存故障、停输入/自动保存/写入入口并显示纯 DOM 恢复层。
   const faultBefore = JSON.parse(evalJs(`JSON.stringify({
