@@ -5,18 +5,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const WORLD_ASSET_FILES = {
-  m01Shelter: 'assets/world/m01_shelter.glb',
-  m02Pump: 'assets/world/m02_pump.glb',
-  northPole: 'assets/world/north_pole.glb',
-  carport: 'assets/world/pickup_carport.glb',
-  servicePole: 'assets/world/service_pole.glb',
-  siteNormal: 'assets/world/site_normal.glb',
-  siteFacility: 'assets/world/site_facility.glb',
-  brakeBoard: 'assets/world/brake_board.glb',
-  cabin: 'assets/world/glamis_cabin.glb',
-  compArch: 'assets/world/comp_arch.glb',
-};
+import { WORLD_ASSET_FILES } from './world-asset-files.js';
+export { WORLD_ASSET_FILES };
 
 let loadPromise = null;
 const templates = {};

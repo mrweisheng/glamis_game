@@ -441,7 +441,7 @@ async function main() {
   const hud = new HudUI();
   const missions = createMissionSystem();
   const exploration = createExplorationMap();
-  const worldProps = createWorldProps({ scene, terrainData, missions });
+  const worldProps = createWorldProps({ scene, terrainData, missions, landmarkSpots: landmarks.spots });
   const debugTeleport = createDebugTeleport({
     params, terrainData, spawn: SPAWN, spawnYaw: bestYaw,
     getCar: () => car, getBots: () => bots, getPens: () => pens,
@@ -1491,7 +1491,7 @@ async function main() {
 
     // HUD
     hudCtrl.updateFrameHud(dt, car, bots);
-    worldProps.update(dt, car.pos);
+    worldProps.update(dt, car.pos, weather);
     landmarks.update(dt, light.night);
     if (model.live) {
       _f.set(0, 0, 1).applyQuaternion(car.quat);

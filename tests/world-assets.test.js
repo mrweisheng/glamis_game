@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { validateWorldAssets, CONTRACT, MANIFEST_PATH } from '../tools/world-assets-check.mjs';
 
 test('世界资产：全部 GLB 与 manifest 通过契约检查', () => {
   const res = validateWorldAssets();
   assert.equal(res.ok, true, res.errors.join('\n'));
-  assert.ok(res.rows.length >= 10, '世界资产数量不足');
+  assert.ok(res.rows.length >= 20, '世界资产数量不足');
 });
 
 test('世界资产：三站可动节点、动态材质与灯罩自发光契约', () => {
@@ -47,5 +48,33 @@ test('世界资产：每个资产登记了主题/角色/原型与三角面预算
     assert.ok(e.meta.budgetTris >= e.tris, `${key} 超出三角面预算`);
     const size = e.bounds.size;
     assert.ok(size.every((v) => Number.isFinite(v) && v > 0), `${key} 包围盒异常`);
+  }
+});
+
+test('世界资产：十个主题站点已接入配方且资产/锚点/机制节点有效', async () => {
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+  const { WORLD_ASSET_FILES } = await import('../public/js/world-asset-files.js');
+  const { SITE_RECIPES, siteRecipeFor } = await import('../public/js/site-recipes.js');
+  const { MISSION_BY_ID } = await import('../public/js/mission-data.js');
+  const stemOf = (assetKey) => path.basename(WORLD_ASSET_FILES[assetKey] || '', '.glb');
+  const usedAssets = new Set();
+  for (const id of ['M04', 'M05', 'M06', 'O01', 'O02', 'O03', 'O04', 'O05', 'O06', 'O07']) {
+    const recipe = siteRecipeFor(MISSION_BY_ID[id]);
+    assert.ok(SITE_RECIPES[id], `${id} 缺少主题配方（仍是通用现场站）`);
+    const key = stemOf(recipe.asset);
+    assert.ok(key && manifest.assets[key], `${id} 配方资产 ${recipe.asset} 未登记或未构建`);
+    assert.ok(!usedAssets.has(key), `${id} 与其它点位共用同一 GLB（${key}），违反差异化规则`);
+    usedAssets.add(key);
+    const entry = manifest.assets[key];
+    for (const name of recipe.glow?.anchors || []) assert.ok(entry.anchors[name] != null, `${id} 缺少锚点 Glow:${name}`);
+    for (const name of [recipe.label?.anchor || 'Label']) assert.ok(entry.anchors[name] != null, `${id} 缺少标签锚点 ${name}`);
+    for (const [role, nodeName] of Object.entries(recipe.mechanism || {})) {
+      assert.ok(entry.nodes.includes(nodeName), `${id} 机制角色 ${role} 对应节点 ${nodeName} 不在 ${key} 中`);
+    }
+    for (const mat of recipe.segments || []) assert.ok(entry.dynamicMaterials.includes(mat), `${id} 缺少灯段材质 ${mat}`);
+  }
+  for (const id of ['M04', 'O03', 'O06']) {
+    const recipe = siteRecipeFor(MISSION_BY_ID[id]);
+    assert.ok(recipe.mechanism && Object.keys(recipe.mechanism).length > 0, `${id} 应带可动机构`);
   }
 });

@@ -36,6 +36,16 @@
 | `brake_board` | `assets/brake_board.py` | `assets/world/brake_board.glb` | M01 旗口前收油折角警示板（实例 2 块） |
 | `cabin` | `assets/glamis_cabin.py` | `assets/world/glamis_cabin.glb` | Glamis Flats 道班房/维护站（含外置储水罐） |
 | `arch` | `assets/comp_arch.py` | `assets/world/comp_arch.glb` | Competition Hill 发车拱门（双面横幅） |
+| `rail_sign` | `assets/rail_sign_board.py` | `assets/world/rail_sign_board.glb` | M04 Dogleg 错位护栏 + 岔路指向板 |
+| `wind_sock` | `assets/wind_sock_mast.py` | `assets/world/wind_sock_mast.glb` | M05 Brawley Slide 测风架 + 收拢/展开风袋 + 绞盘 |
+| `overlook_frame` | `assets/overlook_frame.py` | `assets/world/overlook_frame.glb` | M06 Osborne 开口方位框 + 刻度盘 + 岩台 |
+| `old_mile` | `assets/old_mile_marker.py` | `assets/world/old_mile_marker.glb` | O01 旧里程牌 + 成对猫眼反光片 |
+| `gauge_staff` | `assets/gauge_staff.py` | `assets/world/gauge_staff.glb` | O02 冲沟岸台 + 折叠水位尺 + 锁扣 |
+| `cabin_power` | `assets/cabin_power_kit.py` | `assets/world/cabin_power_kit.glb` | O03 道班房分路开关箱 + 三段屋檐灯串 + 院灯（附加件） |
+| `loop_board` | `assets/loop_board.py` | `assets/world/loop_board.glb` | O04 缺口入口架 + 双面环线图板 + 定位销 |
+| `twin_rock` | `assets/twin_rock.py` | `assets/world/twin_rock.glb` | O05 双峰观景巨石 + 双峰刻痕石板（自然点） |
+| `gap_paddle` | `assets/gap_paddle.py` | `assets/world/gap_paddle.glb` | O06 墙脚矮石墙缺口 + 低矮方向桩 + 转动标片 |
+| `lookback_frame` | `assets/lookback_frame.py` | `assets/world/lookback_frame.glb` | O07 回望退台 + 旧木框 + 压印铭记石（自然点） |
 
 ## 坐标与轴向约定
 
@@ -77,6 +87,7 @@
 | 旗杆 + 双面旗布 | `flagpole` / `cloth` | 任务点、赛道口、营地 |
 | 笼罩警示灯柱 | `beacon_post` | 所有状态灯点位（返回灯罩中心坐标） |
 | 现场陈列件 | `drum` / `crate` / `tire` / `traffic_cone` / `cooler` / `jerry_can` | 环境叙事小件 |
+| 护栏 / 灯串 / 矮桩 / 岩块 | `rail_guard` / `bulb_string` / `marker_stake` / `boulder` | 岔路口护栏、屋檐灯串、路肩标记、自然岩石与路肩散石 |
 
 `assets/site_station.py` 是使用 `kit.py` 的标准范式；`pickup_carport.py` 的 H 型钢柱也已改用 `kit.h_column`。
 

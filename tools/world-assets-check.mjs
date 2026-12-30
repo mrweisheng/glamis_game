@@ -61,6 +61,57 @@ export const CONTRACT = {
     dynamic: ['BannerFace'],
     anchors: ['Label'],
   },
+  // ---- 十个主题站点（审核报告 §6.3）----
+  rail_sign_board: {
+    movable: ['SignBoard', 'LockLever'],
+    dynamic: ['LampGlow', 'SignFace'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  wind_sock_mast: {
+    movable: ['Wheel', 'SockOpen', 'SockFurled'],
+    dynamic: ['LampGlow'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  overlook_frame: {
+    movable: ['Dial'],
+    dynamic: ['LampGlow', 'GaugeFace'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  old_mile_marker: {
+    movable: [],
+    dynamic: ['CatEye', 'LampGlow'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  gauge_staff: {
+    movable: ['StaffTop', 'Latch'],
+    dynamic: ['LampGlow'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  cabin_power_kit: {
+    movable: ['Lever'],
+    dynamic: ['LampSegA', 'LampSegB', 'LampSegC'],
+    anchors: ['Beacon', 'Glow_0', 'Glow_1', 'Glow_2', 'Label'],
+  },
+  loop_board: {
+    movable: ['LoopBoard', 'Pin'],
+    dynamic: ['LampGlow', 'SignFace'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  twin_rock: {
+    movable: [],
+    dynamic: [],
+    anchors: ['Beacon', 'Label'],
+  },
+  gap_paddle: {
+    movable: ['Paddle'],
+    dynamic: ['CatEye', 'LampGlow'],
+    anchors: ['Beacon', 'Glow_0', 'Label'],
+  },
+  lookback_frame: {
+    movable: [],
+    dynamic: [],
+    anchors: ['Beacon', 'Label'],
+  },
 };
 
 const MAX_BYTES = 3.5 * 1024 * 1024;

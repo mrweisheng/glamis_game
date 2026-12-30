@@ -210,6 +210,87 @@ function reflectorTexture() {
   return _reflectorTex;
 }
 
+let _railSignTex = null, _loopBoardTex = null, _overlookDialTex = null;
+function railSignTexture() {
+  if (_railSignTex) return _railSignTex;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#22352c'; g.fillRect(0, 0, 512, 256);
+  const bg = g.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, 'rgba(255,255,255,0.08)'); bg.addColorStop(1, 'rgba(0,0,0,0.20)');
+  g.fillStyle = bg; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#e8dcc0'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236);
+  g.strokeStyle = 'rgba(232,220,192,0.35)'; g.lineWidth = 2; g.strokeRect(22, 22, 468, 212);
+  // 向右的大箭头（指向平原方向）
+  g.fillStyle = '#ff8a3c';
+  g.beginPath();
+  g.moveTo(300, 112); g.lineTo(392, 112); g.lineTo(392, 82); g.lineTo(468, 132);
+  g.lineTo(392, 182); g.lineTo(392, 152); g.lineTo(300, 152); g.closePath(); g.fill();
+  g.fillStyle = '#f2e7cc'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.font = '800 92px "Microsoft YaHei", "PingFang SC", sans-serif';
+  g.fillText('平原', 48, 118);
+  g.font = '600 28px "Microsoft YaHei", "PingFang SC", sans-serif'; g.fillStyle = '#ffb070';
+  g.fillText('旧道岔口 · DOGLEG', 50, 198);
+  _railSignTex = new THREE.CanvasTexture(cv);
+  _railSignTex.colorSpace = THREE.SRGBColorSpace;
+  return _railSignTex;
+}
+
+function loopBoardTexture() {
+  if (_loopBoardTex) return _loopBoardTex;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 340;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#20302e'; g.fillRect(0, 0, 512, 340);
+  g.strokeStyle = '#eadfbe'; g.lineWidth = 10; g.strokeRect(10, 10, 492, 320);
+  g.strokeStyle = 'rgba(234,223,190,0.35)'; g.lineWidth = 3; g.strokeRect(24, 24, 464, 292);
+  // 带缺口的闭合环线 + 方向箭头
+  g.strokeStyle = '#ff9a4c'; g.lineWidth = 20; g.lineCap = 'round';
+  g.beginPath(); g.arc(256, 168, 94, -Math.PI * 0.40, Math.PI * 1.44); g.stroke();
+  g.fillStyle = '#ff9a4c';
+  g.beginPath(); g.moveTo(332, 96); g.lineTo(366, 146); g.lineTo(304, 138); g.closePath(); g.fill();
+  g.strokeStyle = '#eadfbe'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(316, 62); g.lineTo(346, 72); g.lineTo(316, 82); g.stroke();
+  g.fillStyle = '#f2e7cc'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '800 78px "Microsoft YaHei", "PingFang SC", sans-serif';
+  g.fillText('环线', 256, 166);
+  g.font = '600 23px "Microsoft YaHei", "PingFang SC", sans-serif'; g.fillStyle = '#ffb070';
+  g.fillText('GECKO LOOP', 256, 226);
+  g.font = '600 21px "Microsoft YaHei", "PingFang SC", sans-serif'; g.fillStyle = '#cdbf9f';
+  g.fillText('缺口通行 · 双向同环', 256, 288);
+  _loopBoardTex = new THREE.CanvasTexture(cv);
+  _loopBoardTex.colorSpace = THREE.SRGBColorSpace;
+  return _loopBoardTex;
+}
+
+function overlookDialTexture() {
+  if (_overlookDialTex) return _overlookDialTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d'); const cx = 128, cy = 128;
+  g.fillStyle = '#e8dfc8'; g.beginPath(); g.arc(cx, cy, 125, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#2b2219'; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, 120, 0, Math.PI * 2); g.stroke();
+  // 四分之一扇区 + 正北基准刻线（对齐固定在表壳上方的橙色指针）
+  g.fillStyle = 'rgba(255,138,60,0.32)';
+  g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 82, -Math.PI / 2, 0); g.closePath(); g.fill();
+  g.strokeStyle = '#2b2219';
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2; const major = i % 6 === 0; const mid = i % 2 === 0;
+    g.lineWidth = major ? 5 : 2;
+    const r0 = major ? 82 : mid ? 96 : 102;
+    g.beginPath(); g.moveTo(cx + Math.sin(a) * r0, cy - Math.cos(a) * r0);
+    g.lineTo(cx + Math.sin(a) * 110, cy - Math.cos(a) * 110); g.stroke();
+  }
+  g.strokeStyle = '#ff8a3c'; g.lineWidth = 7;
+  g.beginPath(); g.moveTo(cx, cy - 36); g.lineTo(cx, cy - 110); g.stroke();
+  g.fillStyle = '#2b2219'; g.font = '800 25px "Microsoft YaHei", "PingFang SC", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('北', cx, cy - 64); g.fillText('东', cx + 64, cy); g.fillText('南', cx, cy + 64); g.fillText('西', cx - 64, cy);
+  g.beginPath(); g.arc(cx, cy, 9, 0, Math.PI * 2); g.fill();
+  _overlookDialTex = new THREE.CanvasTexture(cv);
+  _overlookDialTex.colorSpace = THREE.SRGBColorSpace;
+  return _overlookDialTex;
+}
+const FACE_TEXTURES = { railSign: railSignTexture, loopBoard: loopBoardTexture, overlookDial: overlookDialTexture };
+
 function branchMarkerTexture(branch) {
   if (_branchTex[branch]) return _branchTex[branch];
   const cv = document.createElement('canvas');
@@ -536,14 +617,22 @@ function makeNorthServiceLink(terrainData, start, end, shelterLampMat) {
   return { group: g, glows, info: { poleCount: 2, cableSegments: pts.length } };
 }
 
-// ---------- 通用任务现场站（配方驱动：普通点 / 设施点 / 后续主题点位共用） ----------
+// ---------- 通用任务现场站（配方驱动：普通点 / 设施点 / 主题点位共用） ----------
 function makeSiteProp(m, inst, recipe) {
   const g = new THREE.Group();
   g.add(inst.root);
   const lampMat = inst.materials.LampGlow;
+  // 画布牌面：按配方把 SignFace / GaugeFace 等贴图贴到实例克隆出来的材质上
+  for (const [matName, texId] of Object.entries(recipe.faceMaps || {})) {
+    const mat = inst.materials[matName];
+    const fn = FACE_TEXTURES[texId];
+    if (!mat || !fn) continue;
+    const gauge = matName === 'GaugeFace';
+    applyCanvasMap(mat, fn(), { roughness: gauge ? 0.35 : 0.78, metalness: gauge ? 0 : 0.05 });
+  }
   const glows = [];
   const glowCfg = recipe.glow || { anchors: ['Glow_0'], color: 0xffb34d, scale: 2.5 };
-  (glowCfg.anchors || ['Glow_0']).forEach((name, i) => {
+  (glowCfg.anchors || []).forEach((name, i) => {
     const fb = (glowCfg.fallback && glowCfg.fallback[i]) || [0, 3, 0];
     const gl = makeGlow(glowCfg.color ?? 0xffb34d, glowCfg.scale ?? 2.5);
     gl.position.copy(anchorOf(inst, name, fb));
@@ -554,13 +643,34 @@ function makeSiteProp(m, inst, recipe) {
   label.sprite.position.copy(anchorOf(inst, labelCfg.anchor || 'Label', labelCfg.fallback || [0, 3.98, 0]));
   g.add(label.sprite);
   const beacon = makeBeacon(0xffcf7a);
+  beacon.position.copy(anchorOf(inst, 'Beacon', [0, 0, 0]));
   g.add(beacon);
   const mechanism = {};
   for (const [role, nodeName] of Object.entries(recipe.mechanism || {})) {
     const node = inst.root.getObjectByName(nodeName);
     if (node) mechanism[role] = node;
   }
-  return { group: g, label, beacon, lampMat, glows, mechanism };
+  const segLamps = (recipe.segments || []).map((name) => inst.materials[name]).filter(Boolean);
+  const built = {
+    group: g, label, beacon, lampMat, glows, mechanism, segLamps,
+    glowRequiresDone: !!recipe.glowRequiresDone,
+    glowDoneColor: glowCfg.doneColor,
+  };
+  // 风袋（M05）：完成后按环境风向与风速自然摆动，无风时下垂，不指向任何任务方向
+  if (mechanism.sockOpen) {
+    const propYaw = Number.isFinite(m.propAnchor?.yaw) ? m.propAnchor.yaw : 0;
+    built.animate = (dt, time, weather) => {
+      const sock = mechanism.sockOpen;
+      if (!sock.visible) return;
+      const windDir = Number.isFinite(weather?.windDir) ? weather.windDir : Math.PI * 0.35;
+      const wind = Number.isFinite(weather?.windSpeed) ? weather.windSpeed : 2.2;
+      sock.rotation.y = windDir - Math.PI / 2 - propYaw + Math.sin(time * 0.7) * 0.16;
+      const strength = Math.max(0, Math.min(1, wind / 10));
+      sock.rotation.z = -0.05 - (1 - strength) * 0.95 + Math.sin(time * 2.1) * 0.06 * (0.35 + strength);
+      sock.rotation.x = Math.sin(time * 3.2) * 0.07 * (0.35 + strength);
+    };
+  }
+  return built;
 }
 
 // ---------- 模型缺失时的兜底现场牌（保证任务逻辑与测试契约仍可用） ----------
@@ -630,7 +740,7 @@ function makeBrakeBoards(terrainData, gate) {
   return root;
 }
 
-export function createWorldProps({ scene, terrainData, missions }) {
+export function createWorldProps({ scene, terrainData, missions, landmarkSpots = null }) {
   const root = new THREE.Group();
   root.name = 'world-props';
   scene.add(root);
@@ -641,6 +751,7 @@ export function createWorldProps({ scene, terrainData, missions }) {
     const propAnchor = m.propAnchor || point;
     const isNorthPole = m.id === 'M03';
     let built = null;
+    let recipe = null;
     if (m.id === 'M01') {
       const inst = instantiateWorldAsset('m01Shelter', { isolate: ['LampGlow', 'FlipFront', 'FlipBack'] });
       built = inst ? makeM01(inst) : makeFallbackProp(m);
@@ -651,13 +762,25 @@ export function createWorldProps({ scene, terrainData, missions }) {
       const inst = instantiateWorldAsset('northPole', { isolate: ['LampGlow'] });
       built = inst ? makeNorthPole(inst) : makeFallbackProp(m);
     } else {
-      const recipe = siteRecipeFor(m);
+      recipe = siteRecipeFor(m);
       const inst = instantiateWorldAsset(recipe.asset, { isolate: recipe.isolate || ['LampGlow'] });
       built = inst ? makeSiteProp(m, inst, recipe) : makeFallbackProp(m);
     }
     const y = terrainData.height(propAnchor.x, propAnchor.z);
-    built.group.position.set(propAnchor.x, y + 0.04, propAnchor.z);
-    if (Number.isFinite(propAnchor.yaw)) built.group.rotation.y = propAnchor.yaw;
+    let gx = propAnchor.x, gy = y + 0.04, gz = propAnchor.z, gyaw = propAnchor.yaw;
+    if (recipe?.place?.landmark && landmarkSpots && landmarkSpots[recipe.place.landmark]) {
+      // 贴在既有地标上（M06 观景框在奥斯本木台旁 / O03 道班房电路在房屋本位）
+      const sp = landmarkSpots[recipe.place.landmark];
+      const off = recipe.place.offset || [0, 0];
+      const c = Math.cos(sp.yaw || 0), sn = Math.sin(sp.yaw || 0);
+      gx = sp.x + off[0] * c + off[1] * sn;
+      gz = sp.z - off[0] * sn + off[1] * c;
+      gy = (off[0] === 0 && off[1] === 0 && Number.isFinite(sp.y)) ? sp.y : terrainData.height(gx, gz) + 0.04;
+      gyaw = (sp.yaw || 0) + (recipe.place.yawOffset || 0);
+    }
+    built.group.position.set(gx, gy, gz);
+    if (Number.isFinite(gyaw)) built.group.rotation.y = gyaw;
+    if (recipe) built.recipe = recipe;
     root.add(built.group);
     if (m.id === 'M02') {
       const markers = makeM02BranchMarkers(terrainData, m.route);
@@ -734,6 +857,16 @@ export function createWorldProps({ scene, terrainData, missions }) {
     if (mech.needle) mech.needle.rotation.z = -1.1 + (pose.needle ?? pr) * 2.2;
     if (mech.reflector) mech.reflector.rotation.y = (1 - (pose.reflector ?? pr)) * Math.PI * 0.85;
     if (mech.indicator) mech.indicator.rotation.z = -0.55 + (pose.indicator ?? pr) * 1.1;
+    if (mech.hinge) mech.hinge.rotation.z = -(1 - (pose.hinge ?? pr)) * Math.PI * 0.5;
+    if (mech.sockOpen) mech.sockOpen.visible = pr >= 0.72;
+    if (mech.sockFurled) mech.sockFurled.visible = pr < 0.72;
+    if (p.segLamps && p.segLamps.length) {
+      // 分段灯串：门廊 -> 左屋檐 -> 右屋檐与停车带院灯按进度依次吸合（不跟随全局夜灯）
+      p.segLamps.forEach((mat, i) => {
+        const on = pr >= 0.05 + i * 0.30;
+        setLampColor(mat, on ? 0xfff2b8 : 0x3a2414, on ? 2.2 : 0.04);
+      });
+    }
     if (mech.roofFlag) {
       const rf = pose.roofFlag ?? pr;
       mech.roofFlag.scale.x = 0.15 + 0.85 * rf;
@@ -787,8 +920,9 @@ export function createWorldProps({ scene, terrainData, missions }) {
         p.beacon.material.color.setHex(tracked ? 0xff8a4a : 0xffcf7a);
         p.beacon.visible = !done && !hidden;
         for (const gl of p.glows) {
+          if (p.glowRequiresDone && !done) { gl.visible = false; gl.material.opacity = 0; continue; }
           gl.visible = !hidden;
-          gl.material.color.setHex(done ? 0x9fe0ad : tracked ? 0xff8a4a : 0xffb34d);
+          gl.material.color.setHex(done ? (p.glowDoneColor ?? 0x9fe0ad) : tracked ? 0xff8a4a : 0xffb34d);
           gl.material.opacity = done ? 0.55 : tracked ? 0.72 : hidden ? 0 : 0.32;
         }
       }
@@ -807,11 +941,12 @@ export function createWorldProps({ scene, terrainData, missions }) {
   sync();
 
   let t = 0;
-  function update(dt, viewPos = null) {
+  function update(dt, viewPos = null, weather = null) {
     t += dt;
     sync();
     const hasView = !!(viewPos && Number.isFinite(viewPos.x) && Number.isFinite(viewPos.z));
     for (const p of props) {
+      if (p.animate) p.animate(dt, t, weather);
       const tracked = p.tracked === true;
       const done = p.state === MISSION_STATUS.COMPLETED;
       const hidden = p.state === MISSION_STATUS.HIDDEN;

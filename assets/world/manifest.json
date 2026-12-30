@@ -48,6 +48,96 @@
         ]
       }
     },
+    "cabin_power_kit": {
+      "file": "assets/world/cabin_power_kit.glb",
+      "bytes": 349952,
+      "tris": 8420,
+      "meta": {
+        "theme": "camp-addon",
+        "role": "site",
+        "archetype": "cabin-power-kit",
+        "movable": [
+          "Lever"
+        ],
+        "budgetTris": 9500
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Glow_1",
+        "Anchor_Glow_2",
+        "Anchor_Label",
+        "CabinPower_Static",
+        "Lever"
+      ],
+      "movable": [
+        "Lever"
+      ],
+      "materials": [
+        "Black",
+        "Brass",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampSegA",
+        "LampSegB",
+        "LampSegC",
+        "Orange",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "LampSegA",
+        "LampSegB",
+        "LampSegC"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.06,
+          5.0
+        ],
+        "Glow_0": [
+          0.36,
+          2.09,
+          2.58
+        ],
+        "Glow_1": [
+          0.0,
+          2.72,
+          3.04
+        ],
+        "Glow_2": [
+          2.55,
+          2.18,
+          4.63
+        ],
+        "Label": [
+          0.0,
+          5.0,
+          2.2
+        ]
+      },
+      "bounds": {
+        "min": [
+          -3.545,
+          -0.1,
+          2.26
+        ],
+        "max": [
+          3.522,
+          3.04,
+          5.22
+        ],
+        "size": [
+          7.067,
+          3.14,
+          2.96
+        ]
+      }
+    },
     "comp_arch": {
       "file": "assets/world/comp_arch.glb",
       "bytes": 740940,
@@ -101,6 +191,163 @@
           9.56,
           7.45,
           2.98
+        ]
+      }
+    },
+    "gap_paddle": {
+      "file": "assets/world/gap_paddle.glb",
+      "bytes": 208456,
+      "tris": 3892,
+      "meta": {
+        "theme": "trail-sign",
+        "role": "site",
+        "archetype": "gap-paddle",
+        "movable": [
+          "Paddle"
+        ],
+        "budgetTris": 8500
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "GapPaddle_Static",
+        "Paddle",
+        "site_lamp_Lens"
+      ],
+      "movable": [
+        "Paddle"
+      ],
+      "materials": [
+        "CatEye",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Rock",
+        "RockDark",
+        "Steel",
+        "SteelDark",
+        "TimberDark",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "CatEye",
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.04,
+          0.0
+        ],
+        "Glow_0": [
+          0.0,
+          1.64,
+          -0.22
+        ],
+        "Label": [
+          0.0,
+          2.95,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.941,
+          -0.195,
+          -1.388
+        ],
+        "max": [
+          2.182,
+          1.774,
+          0.72
+        ],
+        "size": [
+          4.123,
+          1.969,
+          2.108
+        ]
+      }
+    },
+    "gauge_staff": {
+      "file": "assets/world/gauge_staff.glb",
+      "bytes": 397468,
+      "tris": 9148,
+      "meta": {
+        "theme": "instrument",
+        "role": "site",
+        "archetype": "gauge-staff",
+        "movable": [
+          "StaffTop",
+          "Latch"
+        ],
+        "budgetTris": 9500
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "GaugeStaff_Static",
+        "Latch",
+        "StaffTop",
+        "site_lamp_Lens"
+      ],
+      "movable": [
+        "StaffTop",
+        "Latch"
+      ],
+      "materials": [
+        "Black",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Rock",
+        "RockDark",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.03,
+          0.0
+        ],
+        "Glow_0": [
+          -0.86,
+          2.158,
+          0.05
+        ],
+        "Label": [
+          0.0,
+          3.25,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.67,
+          -0.08,
+          -0.97
+        ],
+        "max": [
+          1.67,
+          2.72,
+          0.963
+        ],
+        "size": [
+          3.34,
+          2.8,
+          1.933
         ]
       }
     },
@@ -166,6 +413,146 @@
           11.381,
           5.355,
           7.108
+        ]
+      }
+    },
+    "lookback_frame": {
+      "file": "assets/world/lookback_frame.glb",
+      "bytes": 175752,
+      "tris": 3156,
+      "meta": {
+        "theme": "natural",
+        "role": "site",
+        "archetype": "lookback-frame",
+        "movable": [],
+        "budgetTris": 9000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Label",
+        "LookbackFrame_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Brass",
+        "Iron",
+        "Rock",
+        "RockCrack",
+        "RockDark",
+        "Rubber",
+        "RustDark",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.04,
+          0.0
+        ],
+        "Label": [
+          0.0,
+          2.98,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.411,
+          -0.267,
+          -1.641
+        ],
+        "max": [
+          2.277,
+          2.245,
+          1.74
+        ],
+        "size": [
+          4.687,
+          2.512,
+          3.381
+        ]
+      }
+    },
+    "loop_board": {
+      "file": "assets/world/loop_board.glb",
+      "bytes": 312492,
+      "tris": 7028,
+      "meta": {
+        "theme": "trail-sign",
+        "role": "site",
+        "archetype": "loop-board",
+        "movable": [
+          "LoopBoard",
+          "Pin"
+        ],
+        "budgetTris": 8500
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "LoopBoard",
+        "LoopBoard_Static",
+        "Pin",
+        "site_lamp_Lens"
+      ],
+      "movable": [
+        "LoopBoard",
+        "Pin"
+      ],
+      "materials": [
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "RockDark",
+        "SignFace",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "LampGlow",
+        "SignFace"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.02,
+          0.0
+        ],
+        "Glow_0": [
+          -1.28,
+          2.87,
+          -0.4
+        ],
+        "Label": [
+          0.0,
+          4.05,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.7,
+          -0.47,
+          -1.7
+        ],
+        "max": [
+          1.7,
+          3.016,
+          1.7
+        ],
+        "size": [
+          3.4,
+          3.486,
+          3.4
         ]
       }
     },
@@ -467,6 +854,163 @@
         ]
       }
     },
+    "old_mile_marker": {
+      "file": "assets/world/old_mile_marker.glb",
+      "bytes": 357704,
+      "tris": 7400,
+      "meta": {
+        "theme": "trail-sign",
+        "role": "site",
+        "archetype": "old-mile-marker",
+        "movable": [],
+        "budgetTris": 8000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "OldMile_Static",
+        "site_lamp_Lens"
+      ],
+      "movable": [],
+      "materials": [
+        "CatEye",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Rock",
+        "RockDark",
+        "RustDark",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "TimberDark",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "CatEye",
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.04,
+          0.0
+        ],
+        "Glow_0": [
+          1.52,
+          1.486,
+          -0.66
+        ],
+        "Label": [
+          0.0,
+          3.05,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.294,
+          -0.18,
+          -1.243
+        ],
+        "max": [
+          1.7,
+          1.8,
+          0.905
+        ],
+        "size": [
+          3.994,
+          1.98,
+          2.148
+        ]
+      }
+    },
+    "overlook_frame": {
+      "file": "assets/world/overlook_frame.glb",
+      "bytes": 581796,
+      "tris": 14168,
+      "meta": {
+        "theme": "instrument",
+        "role": "site",
+        "archetype": "overlook-azimuth-frame",
+        "movable": [
+          "Dial"
+        ],
+        "budgetTris": 16000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "Dial",
+        "OverlookFrame_Static",
+        "site_lamp_Lens"
+      ],
+      "movable": [
+        "Dial"
+      ],
+      "materials": [
+        "Brass",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "GaugeFace",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "Rock",
+        "RockDark",
+        "Rust",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "Timber",
+        "TimberDark",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "GaugeFace",
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.06,
+          0.0
+        ],
+        "Glow_0": [
+          -1.12,
+          2.87,
+          -0.08
+        ],
+        "Label": [
+          0.0,
+          4.35,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.79,
+          -0.316,
+          -1.33
+        ],
+        "max": [
+          2.827,
+          3.358,
+          1.65
+        ],
+        "size": [
+          5.617,
+          3.674,
+          2.98
+        ]
+      }
+    },
     "pickup_carport": {
       "file": "assets/world/pickup_carport.glb",
       "bytes": 2288668,
@@ -548,6 +1092,88 @@
           6.269,
           4.214,
           8.56
+        ]
+      }
+    },
+    "rail_sign_board": {
+      "file": "assets/world/rail_sign_board.glb",
+      "bytes": 362388,
+      "tris": 8316,
+      "meta": {
+        "theme": "trail-sign",
+        "role": "site",
+        "archetype": "rail-sign-board",
+        "movable": [
+          "SignBoard",
+          "LockLever"
+        ],
+        "budgetTris": 15000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "LockLever",
+        "RailSign_Static",
+        "SignBoard",
+        "site_lamp_Lens"
+      ],
+      "movable": [
+        "SignBoard",
+        "LockLever"
+      ],
+      "materials": [
+        "Black",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "RockDark",
+        "SignFace",
+        "Steel",
+        "SteelDark",
+        "TimberDark",
+        "White",
+        "Yellow"
+      ],
+      "dynamicMaterials": [
+        "LampGlow",
+        "SignFace"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.02,
+          0.0
+        ],
+        "Glow_0": [
+          0.0,
+          2.61,
+          -0.28
+        ],
+        "Label": [
+          0.0,
+          3.65,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.9,
+          -0.47,
+          -1.9
+        ],
+        "max": [
+          1.9,
+          2.765,
+          1.9
+        ],
+        "size": [
+          3.8,
+          3.235,
+          3.8
         ]
       }
     },
@@ -764,6 +1390,146 @@
           3.564,
           4.074,
           3.5
+        ]
+      }
+    },
+    "twin_rock": {
+      "file": "assets/world/twin_rock.glb",
+      "bytes": 121564,
+      "tris": 2204,
+      "meta": {
+        "theme": "natural",
+        "role": "site",
+        "archetype": "twin-view-rock",
+        "movable": [],
+        "budgetTris": 9000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Label",
+        "TwinRock_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Brass",
+        "Rock",
+        "RockCrack",
+        "RockDark"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.04,
+          0.0
+        ],
+        "Label": [
+          0.0,
+          3.25,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.632,
+          -0.767,
+          -1.956
+        ],
+        "max": [
+          2.348,
+          1.678,
+          1.71
+        ],
+        "size": [
+          4.98,
+          2.445,
+          3.666
+        ]
+      }
+    },
+    "wind_sock_mast": {
+      "file": "assets/world/wind_sock_mast.glb",
+      "bytes": 507724,
+      "tris": 12496,
+      "meta": {
+        "theme": "instrument",
+        "role": "site",
+        "archetype": "wind-sock-mast",
+        "movable": [
+          "Wheel",
+          "SockOpen",
+          "SockFurled"
+        ],
+        "budgetTris": 14000
+      },
+      "nodes": [
+        "Anchor_Beacon",
+        "Anchor_Glow_0",
+        "Anchor_Label",
+        "SockFurled",
+        "SockOpen",
+        "Wheel",
+        "WindSock_Static",
+        "site_lamp_Lens"
+      ],
+      "movable": [
+        "Wheel",
+        "SockOpen",
+        "SockFurled"
+      ],
+      "materials": [
+        "Brass",
+        "ClothSockOrange",
+        "ClothSockWhite",
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "LampGlow",
+        "Orange",
+        "RockDark",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark",
+        "White"
+      ],
+      "dynamicMaterials": [
+        "LampGlow"
+      ],
+      "anchors": {
+        "Beacon": [
+          0.0,
+          0.02,
+          0.0
+        ],
+        "Glow_0": [
+          0.0,
+          2.77,
+          0.18
+        ],
+        "Label": [
+          0.0,
+          6.15,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.6,
+          -0.47,
+          -1.66
+        ],
+        "max": [
+          1.9,
+          5.65,
+          1.6
+        ],
+        "size": [
+          3.5,
+          6.12,
+          3.26
         ]
       }
     }

@@ -187,6 +187,9 @@ function makeMaterials() {
 export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   const root = new THREE.Group();
   root.name = 'landmarks';
+  // 各地标最终落点（flatAround 选出的真实位置与朝向），供 world-props 把现场装置对齐到既有场景
+  const spots = {};
+  const noteSpot = (id, x, z, yaw) => { spots[id] = { x, z, yaw, y: terrainData.height(x, z) }; };
   scene.add(root);
   const mats = makeMaterials();
   const flags = [];
@@ -599,6 +602,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       const sign = makeSign({ title: 'OLDSMOBILE HILL', subtitle: '奥兹莫比尔丘 · 冲坡与聚会', width: 4.6, height: 2.1, postH: 2.3, accent: '#ff9a4a' });
       sign.position.set(-4.2, 0, -3.6); sign.rotation.y = 0.25; g.add(sign);
       addGroup(g, spot.x, spot.z, 0.4);
+      noteSpot('olds', spot.x, spot.z, 0.4);
     }
   }
 
@@ -612,6 +616,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addFlag(g, -4.8, 0, 1.2, 5.2, 'red', 1.0, 0.2);
       addFlag(g, 4.8, 0, 1.2, 5.2, 'yellow', 1.0, 0.2);
       addGroup(g, spot.x, spot.z, 0.2, true);
+      noteSpot('comp', spot.x, spot.z, 0.2);
     }
   }
 
@@ -635,6 +640,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     addFlag(g, 2.8, 0, -0.4, 5.2, 'yellow', 0.9, -0.2);
     addCairn(g, 3.8, 1.2, 1.1);
     addGroup(g, spot.x, spot.z, -0.25);
+    noteSpot(id, spot.x, spot.z, -0.25);
   }
 
   // Glamis Flats：入口标志、道班房、秋千与旗阵
@@ -678,6 +684,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       // 入口旗阵
       for (let i = 0; i < 7; i++) addFlag(g, -9 + i * 3, 0, 12.5, 4.6 + (i % 2) * 0.7, ['orange', 'red', 'yellow', 'blue', 'teal', 'orange', 'white'][i], 1.05, 0.2);
       addGroup(g, spot.x, spot.z, 0.18);
+      noteSpot('glamisflats', spot.x, spot.z, 0.18);
     }
   }
 
@@ -698,6 +705,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       for (let i = 0; i < 4; i++) addBox(g, 1.5, 0.08, 0.55, mats.weathered, 0.1, 0.04, 3.0 + i * 0.7, 0.04 * (i - 1));
       addCairn(g, 3.7, 2.4, 1.0);
       addGroup(g, spot.x, spot.z, -0.5, true);
+      noteSpot('osborne', spot.x, spot.z, -0.5);
     }
   }
 
@@ -711,6 +719,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       g.add(sign);
       addFlag(g, 2.8, 0, -0.5, 5.0, 'teal', 0.95, 0.2);
       addGroup(g, spot.x, spot.z, 0.3);
+      noteSpot('gecko', spot.x, spot.z, 0.3);
     }
   }
 
@@ -975,5 +984,5 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     }
   }
 
-  return { root, flags, birds, update, groups };
+  return { root, flags, birds, update, groups, spots };
 }

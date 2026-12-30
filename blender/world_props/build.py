@@ -35,6 +35,16 @@ ASSET_MODULES = [
     ('brake_board', 'brake_board'),
     ('cabin', 'glamis_cabin'),
     ('arch', 'comp_arch'),
+    ('rail_sign', 'rail_sign_board'),
+    ('wind_sock', 'wind_sock_mast'),
+    ('overlook_frame', 'overlook_frame'),
+    ('old_mile', 'old_mile_marker'),
+    ('gauge_staff', 'gauge_staff'),
+    ('cabin_power', 'cabin_power_kit'),
+    ('loop_board', 'loop_board'),
+    ('twin_rock', 'twin_rock'),
+    ('gap_paddle', 'gap_paddle'),
+    ('lookback_frame', 'lookback_frame'),
 ]
 
 

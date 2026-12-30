@@ -167,3 +167,71 @@ def jerry_can(parts, x, y, ground=0.0, rot_z=0.0, mat='Orange'):
         parts.append(C.box('jerry_rib', (0.24, 0.19, 0.03), (x, y, ground + dz), rot=(0, 0, rot_z), material=mat, bevel=0.006, seg=1))
     parts.append(C.cyl('jerry_cap', 0.035, 0.07, loc=(x + 0.11, y, ground + 0.44), segs=10, material='Black', bevel=0.008))
     parts.append(C.box('jerry_handle', (0.20, 0.05, 0.03), (x - 0.03, y, ground + 0.44), material=mat, bevel=0.008, seg=1))
+
+
+# ---------- 自然物、护栏与灯串 ----------
+def boulder(parts, x, y, z=0.0, sx=1.0, sy=0.8, sz=1.0, seed=1, material='Rock', name='boulder'):
+    """低模风化岩块：细分二十面体 + 确定性顶点扰动，底部压平并略埋入地面。"""
+    import random
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+    for v in bm.verts:
+        n = 0.80 + rnd.random() * 0.40
+        nx = v.co.x * sx * n + rnd.uniform(-0.06, 0.06) * sx
+        ny = v.co.y * sy * n + rnd.uniform(-0.06, 0.06) * sy
+        nz = v.co.z * sz * n + rnd.uniform(-0.05, 0.05) * sz
+        if nz < -0.22 * sz:
+            nz = -0.22 * sz + (nz + 0.22 * sz) * 0.2
+        v.co = (nx, ny, nz)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    C._xform(bm, (x, y, z), (0, 0, 0))
+    parts.append(C._mesh_obj(name, bm, material, uv_tile=1.3, shade_angle=50))
+
+
+def rail_guard(parts, x0, x1, y, ground=0.25, post_h=0.72, rail_z=0.68, posts=None,
+               post_mat='TimberDark', rail_mat='Steel'):
+    """公路式波形梁护栏：木/钢立柱 + 上下波形梁 + 反光片。沿 X 方向从 x0 到 x1。"""
+    if posts is None:
+        n = max(2, int(round(abs(x1 - x0) / 1.05)) + 1)
+        posts = [x0 + (x1 - x0) * i / (n - 1) for i in range(n)]
+    for px in posts:
+        parts.append(C.box('rail_post', (0.14, 0.16, post_h), (px, y, ground + post_h / 2), material=post_mat, bevel=0.018, seg=2))
+        parts.append(C.box('rail_post_cap', (0.18, 0.20, 0.03), (px, y, ground + post_h + 0.015), material='SteelDark', bevel=0.008, seg=1))
+    span = abs(x1 - x0) + 0.24
+    cx = (x0 + x1) / 2
+    for dz in (-0.115, 0.115):
+        parts.append(C.box('rail_beam', (span, 0.055, 0.13), (cx, y - 0.10, rail_z + dz), material=rail_mat, bevel=0.012, seg=1))
+    parts.append(C.box('rail_rib', (span, 0.035, 0.07), (cx, y - 0.135, rail_z), material=rail_mat, bevel=0.008, seg=1))
+    for ex in (min(x0, x1) - 0.11, max(x0, x1) + 0.11):
+        parts.append(C.box('rail_end', (0.05, 0.09, 0.30), (ex, y - 0.10, rail_z), material='Iron', bevel=0.008, seg=1))
+    for px in posts:
+        parts.append(C.bolt('rail_bolt', (px, y - 0.145, rail_z), r=0.02, h=0.035, rot=(math.pi / 2, 0, 0), material='Steel'))
+        parts.append(C.box('rail_reflector', (0.11, 0.02, 0.09), (px, y - 0.158, rail_z + 0.02), material='Yellow', bevel=0.005, seg=1))
+
+
+def bulb_string(parts, p0, p1, count=8, sag=0.25, material='LampSegA', wire_mat='Rubber', r=0.042, wire_r=0.012):
+    """悬垂灯串：下垂电线 + 等距小灯泡（指定灯段材质）。"""
+    segs = 14
+    pts = []
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append((p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t,
+                    p0[2] + (p1[2] - p0[2]) * t - math.sin(t * math.pi) * sag))
+    parts.append(C.cable('bulb_wire', pts, wire_r, wire_mat))
+    for i in range(1, count + 1):
+        t = i / (count + 1)
+        x = p0[0] + (p1[0] - p0[0]) * t
+        y = p0[1] + (p1[1] - p0[1]) * t
+        z = p0[2] + (p1[2] - p0[2]) * t - math.sin(t * math.pi) * sag
+        parts.append(C.cyl('bulb_socket', r * 0.42, r * 0.5, loc=(x, y, z - 0.02), segs=8, material='SteelDark'))
+        parts.append(C.lathe('bulb', [(0.0, -r * 1.35), (r * 0.62, -r * 1.2), (r * 0.96, -r * 0.55),
+                                      (r * 0.96, 0.0), (r * 0.55, r * 0.5), (0.0, r * 0.72)],
+                             segs=10, loc=(x, y, z - 0.055), material=material))
+
+
+def marker_stake(parts, x, y, ground=0.0, h=0.62, material='SteelDark', band='Orange'):
+    """矮木桩/钢桩 + 橙色反光箍（路肩、沟岸、标记线）。"""
+    parts.append(C.box('stake', (0.07, 0.07, h), (x, y, ground + h / 2), material=material, bevel=0.012, seg=1))
+    parts.append(C.box('stake_band', (0.076, 0.076, 0.11), (x, y, ground + h - 0.11), material=band, bevel=0.008, seg=1))
+    parts.append(C.box('stake_cap', (0.085, 0.085, 0.025), (x, y, ground + h + 0.012), material='Cream', bevel=0.006, seg=1))

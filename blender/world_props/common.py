@@ -101,6 +101,13 @@ STD = {
     'ReflectorFace': dict(color=PAL['reflector_face'], metallic=0.25, rough=0.35, cloneable=True),
     'SignFace': dict(color=PAL['sign_face'], metallic=0.0, rough=0.75, cloneable=True),
     'BannerFace': dict(color=PAL['banner_face'], metallic=0.0, rough=0.85, cloneable=True),
+    'Rock': dict(color='#9a8b75', metallic=0.0, rough=0.96, texture='grunge'),
+    'RockDark': dict(color='#6d6254', metallic=0.0, rough=0.97, texture='grunge'),
+    'RockCrack': dict(color='#463c31', metallic=0.0, rough=0.98),
+    'CatEye': dict(color='#ffb347', metallic=0.15, rough=0.28, emissive='#ff9b3d', emissive_strength=1.8, cloneable=True),
+    'LampSegA': dict(color=PAL['lamp_shelter'], metallic=0.0, rough=0.32, emissive='#ffe0a0', emissive_strength=2.2, cloneable=True),
+    'LampSegB': dict(color=PAL['lamp_shelter'], metallic=0.0, rough=0.32, emissive='#ffe0a0', emissive_strength=2.2, cloneable=True),
+    'LampSegC': dict(color=PAL['lamp_shelter'], metallic=0.0, rough=0.32, emissive='#ffe0a0', emissive_strength=2.2, cloneable=True),
 }
 
 
