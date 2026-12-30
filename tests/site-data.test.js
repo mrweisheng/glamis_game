@@ -6,6 +6,7 @@ import { MISSION_DATA, MISSION_BY_ID } from '../public/js/mission-data.js';
 import { siteRecipeFor } from '../public/js/site-recipes.js';
 import { WORLD_ASSET_FILES } from '../public/js/world-asset-files.js';
 import { validateRouteDefinition } from '../public/js/route-progress.js';
+import { WORLD_REGIONS, REGION_IDS, regionOfPoint, regionOfMission, missionsInRegion, summarizeRegions, validateRegionData } from '../public/js/world-regions.js';
 
 const HALF_WORLD = 8192;
 const CALIBRATION = new Set(['documented', 'candidate', 'pending']);
@@ -97,4 +98,23 @@ test('站点数据体检：主线路线的第一道门与提交通道一致（M0
     assert.ok(gate, `${id} 第一道门应为 gate`);
     assert.ok(gate.a && gate.b, `${id} 第一道门缺少端点`);
   }
+});
+
+test('区域数据层：站点归属一一对应，粗判与摘要自洽', () => {
+  assert.deepEqual(validateRegionData(), []);
+  assert.deepEqual(REGION_IDS, ['main-activity', 'outer']);
+  assert.equal(WORLD_REGIONS.length, 2);
+  assert.equal(missionsInRegion('main-activity').length, 10);
+  assert.equal(missionsInRegion('outer').length, 3);
+  assert.equal(regionOfMission('M01'), 'main-activity');
+  assert.equal(regionOfMission('M06'), 'main-activity');
+  assert.equal(regionOfMission('O04'), 'main-activity');
+  assert.equal(regionOfMission('O06'), 'outer');
+  assert.equal(regionOfPoint(940, -800), 'main-activity');
+  assert.equal(regionOfPoint(6458, 4796), 'outer');
+  assert.equal(regionOfPoint(9000, 9000), null);
+  const sum = summarizeRegions();
+  assert.deepEqual(sum.map((s) => s.siteCount), [10, 3]);
+  assert.equal(sum.reduce((n, s) => n + s.mainCount, 0), 6);
+  assert.equal(sum.reduce((n, s) => n + s.optionalCount, 0), 7);
 });

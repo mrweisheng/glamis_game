@@ -153,7 +153,7 @@ async function main() {
       pickupCockpitLight: window.__game.vehicles.pickup.model.live?.cockpitLight !== undefined,
       pickupPrewarm: window.__game.pickupPrewarm?.ran === true,
       m01GateFlagsAligned: (() => { const gate = window.__game.missions.getMission('M01').route.steps[0].targets[0]; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === 'm01-route-gate-flag') flags.push(o); }); const ends = [gate.a, gate.b]; return flags.length === 2 && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); })(),
-      routeGateFlagsAligned: (() => { const ids = ['M04','M05','M06']; let ok = true; for (const id of ids) { const route = window.__game.missions.getMission(id).route; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === id.toLowerCase() + '-route-gate-flag') flags.push(o); }); const ends = route ? route.steps.flatMap((st) => st.targets.filter((x) => x.kind === 'gate')).flatMap((g) => [g.a, g.b]) : []; ok = ok && ends.length > 0 && flags.length === ends.length && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); } return ok; })(),
+      routeGateFlagsAligned: (() => { const ids = ['M04','M05','M06','O01','O02']; let ok = true; for (const id of ids) { const route = window.__game.missions.getMission(id).route; const flags = []; window.__game.worldProps.root.traverse((o) => { if (o.name === id.toLowerCase() + '-route-gate-flag') flags.push(o); }); const ends = route ? route.steps.flatMap((st) => st.targets.filter((x) => x.kind === 'gate')).flatMap((g) => [g.a, g.b]) : []; ok = ok && ends.length > 0 && flags.length === ends.length && flags.every((f) => ends.some((e) => Math.hypot(f.position.x - e.x, f.position.z - e.z) < 0.01)); } return ok; })(),
       northLayout: (() => { const g = window.__game, p = g.worldProps.props.find((x) => x.mission.id === 'M03'); const c = p?.carportInfo || {}; const v = g.vehicles.pickup.car.pos; return { covered: Math.hypot((c.centerX ?? 9999) - v.x, (c.centerZ ?? 9999) - v.z) < 0.05, width: c.bayWidth, length: c.bayLength, clearance: c.eaveClearance, lamps: c.lampCount, servicePoles: p?.serviceInfo?.poleCount, cableSegments: p?.serviceInfo?.cableSegments, light: !!p?.shelterLight }; })(),
       m01BrakeBoards: window.__game.worldProps.root.getObjectByName('m01-brake-boards')?.children?.length || 0,
       m02Detail: window.__game.worldProps.props.find((x) => x.mission.id === 'M02')?.details || null,
@@ -185,7 +185,7 @@ async function main() {
   if (!s.northSite.anchorFinite || !s.northSite.hasLight) fail('M03 北杆坐标锚与点光未分开保存: ' + setup);
   if (s.pickupCockpitLight) fail('皮卡风挡前视不应创建零强度座舱点光: ' + setup);
   if (!s.m01GateFlagsAligned) fail('M01 可见高旗未与路线真门端点对齐: ' + setup);
-  if (!s.routeGateFlagsAligned) fail('M04/M05/M06 路线门旗未与判定端点对齐: ' + setup);
+  if (!s.routeGateFlagsAligned) fail('M04/M05/M06/O01/O02 路线门旗未与判定端点对齐: ' + setup);
   if (!s.northLayout.covered || s.northLayout.width < 4.2 || s.northLayout.length < 6.4 || s.northLayout.clearance < 3 || s.northLayout.lamps !== 2 || s.northLayout.servicePoles !== 2 || s.northLayout.cableSegments < 7 || !s.northLayout.light) fail('M03 车棚/电缆/灯与皮卡出场位未对齐: ' + JSON.stringify(s.northLayout));
   if (s.m01BrakeBoards !== 2) fail('M01 旗口前缺少两组提前收油折角板: ' + s.m01BrakeBoards);
   if (!s.m02Detail || s.m02Detail.pipeMeshes !== 2 || !(s.m02Detail.reflectorThickness > 0.03)) fail('M02 连续管路或双面反光板构造不完整: ' + JSON.stringify(s.m02Detail));

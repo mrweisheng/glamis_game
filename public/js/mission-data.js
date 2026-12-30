@@ -289,6 +289,34 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 1500, z: -300 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     propAnchor: { x: 1500, z: -300, yaw: -2.30 },
+    // O01 轻量路线（route v1，随落点一起 pending）：沿旧路基 corridor 从西南向东北，
+    // 两道旗口都在 90 m 线索发现半径内（约 75 m / 35 m），发现后顺势巡航到旧里程牌旁停稳。
+    // 方向沿 world-zones 的 roadbed-main corridor（0.824, 0.567）。
+    route: {
+      version: 1, calibration: 'pending', maxStepM: 180,
+      steps: [
+        {
+          id: 'o01-entry', objectiveText: '沿旧路基驶入第一道方向旗口',
+          targets: [{
+            id: 'o01-entry-gate', kind: 'gate',
+            a: { x: 1443.9, z: -350.7 }, b: { x: 1432.5, z: -334.3 },
+            normal: { x: 0.824, z: 0.567 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'o01-cruise', objectiveText: '沿硬路面继续巡航，穿过第二道旗口',
+          targets: [{
+            id: 'o01-cruise-gate', kind: 'gate',
+            a: { x: 1476.3, z: -327.2 }, b: { x: 1466.1, z: -312.4 },
+            normal: { x: 0.824, z: 0.567 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'o01-mile-marker', objectiveText: '到旧里程牌旁停稳',
+          targets: [{ id: 'o01-mile-zone', kind: 'circle', center: { x: 1500, z: -300 }, radius: 22 }],
+        },
+      ],
+    },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o01.oldRoadRecorded'], canCompleteEarly: true,
     recordText: '硬底比两侧的沙安静。',
@@ -305,6 +333,34 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 1200, z: -3000 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
     propAnchor: { x: 1200, z: -3000, yaw: -0.12 },
+    // O02 轻量路线（route v1，随落点一起 pending）：沿 wash-hardpan corridor 从西南向东北的硬底浅沟，
+    // 两道旗口在 90 m 线索发现半径内（约 75 m / 35 m），最后到水位尺旁停稳。
+    // 方向沿 world-zones 的 wash-hardpan corridor（0.976, 0.217）。
+    route: {
+      version: 1, calibration: 'pending', maxStepM: 180,
+      steps: [
+        {
+          id: 'o02-entry', objectiveText: '从浅沟入口驶入砾石旗口',
+          targets: [{
+            id: 'o02-entry-gate', kind: 'gate',
+            a: { x: 1129.2, z: -3027.0 }, b: { x: 1124.4, z: -3005.6 },
+            normal: { x: 0.976, z: 0.217 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'o02-passage', objectiveText: '沿硬底浅沟穿过第二道旗口',
+          targets: [{
+            id: 'o02-passage-gate', kind: 'gate',
+            a: { x: 1168.0, z: -3017.4 }, b: { x: 1163.6, z: -2997.8 },
+            normal: { x: 0.976, z: 0.217 }, direction: 'positive',
+          }],
+        },
+        {
+          id: 'o02-gauge', objectiveText: '到水位尺旁停稳',
+          targets: [{ id: 'o02-gauge-zone', kind: 'circle', center: { x: 1200, z: -3000 }, radius: 22 }],
+        },
+      ],
+    },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o02.washPassageRecorded'], canCompleteEarly: true,
     recordText: '低岸的碎石下是硬底。',

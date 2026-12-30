@@ -303,3 +303,40 @@ test('M05 横切/低绕分支与 M06 岩坡爬升：按方向门顺序判定并�
   assert.equal(reverse6.state.completed, false, 'M06 反向不应完成');
   assert.equal(reverse6.state.stepIndex, 0);
 });
+
+test('O01 旧路基与 O02 浅沟路线：两道旗口顺序推进，逆行不完成', () => {
+  const walk = (route, points) => {
+    let state = normalizeRouteState(route);
+    let prev = points[0], events = [];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+      for (let k = 1; k <= n; k++) {
+        const curr = { x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n };
+        const res = stepRouteProgress({ route, state, vehicleId: 'sandrail', prev, curr, dt: 0.02, grounded: true });
+        if (res.changed) { state = res.state; events.push(...res.events); }
+        prev = curr;
+      }
+    }
+    return { state, events };
+  };
+  const mid = (t) => ({ x: (t.a.x + t.b.x) / 2, z: (t.a.z + t.b.z) / 2 });
+  const beforeOf = (t) => ({ x: mid(t).x - t.normal.x * 14, z: mid(t).z - t.normal.z * 14 });
+  const afterOf = (t) => ({ x: mid(t).x + t.normal.x * 14, z: mid(t).z + t.normal.z * 14 });
+
+  for (const id of ['O01', 'O02']) {
+    const m = MISSION_BY_ID[id];
+    assert.ok(m.route, id + ' 应带路线判定');
+    assert.deepEqual(validateRouteDefinition(m.route), []);
+    assert.equal(m.positionCalibration, 'pending');
+    assert.equal(m.route.calibration, 'pending');
+    const g1 = m.route.steps[0].targets[0], g2 = m.route.steps[1].targets[0], zone = m.route.steps[2].targets[0];
+    const good = walk(m.route, [beforeOf(g1), afterOf(g1), beforeOf(g2), afterOf(g2), zone.center]);
+    assert.equal(good.state.completed, true, id + ' 正序应完成');
+    assert.deepEqual(good.events.filter((e) => e.type === ROUTE_EVENT.STEP).map((e) => e.stepId),
+      [m.route.steps[0].id, m.route.steps[1].id, m.route.steps[2].id]);
+    const reverse = walk(m.route, [zone.center, afterOf(g2), beforeOf(g2), afterOf(g1), beforeOf(g1)]);
+    assert.equal(reverse.state.completed, false, id + ' 逆行不应完成');
+    assert.equal(reverse.state.stepIndex, 0);
+  }
+});
