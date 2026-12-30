@@ -192,10 +192,11 @@ export class MapView {
     this.groups = [];
 
     const tracked = state.missions.find((m) => m.tracked) || null;
-    const summary = el('div', 'map-summary',
-      tracked
-        ? `${fmt('当前追踪：{title}', { title: tracked.title })}${Number.isFinite(tracked.distanceM) ? ` · ${state.formatDistance(tracked.distanceM)}` : ''}`
-        : fmt('未选择追踪任务 · 在下方主线中选择一项'));
+    const summary = el('div', 'map-summary');
+    summary.append(el('div', '', tracked
+      ? `${fmt('当前追踪：{title}', { title: tracked.title })}${Number.isFinite(tracked.distanceM) ? ` · ${state.formatDistance(tracked.distanceM)}` : ''}`
+      : fmt('未选择追踪任务 · 在下方主线中选择一项')));
+    if (tracked?.objective) summary.append(el('small', '', tracked.objective));
     side.append(summary);
 
     const groups = [
@@ -223,7 +224,12 @@ export class MapView {
         b.dataset.focusKey = `mission:${m.id}`;
         b.append(el('strong', '', m.title));
         b.append(el('small', '', m.tracked ? fmt('当前追踪') : (done ? fmt('已完成 · 查看现场记录') : fmt('可追踪'))));
-        if (m.landmark && !done) b.append(el('small', '', fmt('地标：{name}', { name: m.landmark })));
+        if (!done) {
+          const meta = [];
+          if (m.landmark) meta.push(fmt('地标：{name}', { name: m.landmark }));
+          if (Number.isFinite(m.distanceM)) meta.push(state.formatDistance(m.distanceM));
+          if (meta.length) b.append(el('small', '', meta.join(' · ')));
+        }
         if (!done) {
           b.onclick = () => {
             this._focusKey = `mission:${m.id}`;
@@ -764,11 +770,20 @@ export class MapView {
 
     if (this.legend) {
       this.legend.innerHTML = '';
+      const row = (...items) => {
+        const r = el('div', 'legend-row');
+        for (const [cls, text] of items) {
+          const it = el('span', 'legend-item');
+          it.append(el('span', 'legend-dot ' + cls), el('span', '', text));
+          r.append(it);
+        }
+        return r;
+      };
       this.legend.append(
-        el('div', '', `${fmt('已探索地形')} · ${fmt('未探索迷雾')}`),
-        el('div', '', `${fmt('当前车辆')} · ${fmt('另一辆车')}`),
-        el('div', '', `${fmt('已发现任务')} · ${fmt('追踪目标')}`),
-        el('div', '', fmt('不提供自动寻路')),
+        row(['explored', fmt('已探索地形')], ['fog', fmt('未探索迷雾')]),
+        row(['car', fmt('当前车辆')], ['other', fmt('另一辆车')]),
+        row(['mission', fmt('已发现任务')], ['target', fmt('追踪目标')]),
+        el('div', 'legend-note', fmt('不提供自动寻路')),
       );
     }
   }

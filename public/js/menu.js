@@ -4,6 +4,7 @@
 // 所有控件支持鼠标与键盘焦点导航，滑块可按步进调整。
 import { ACTIONS, loadBindings, resetBindings, assign, keyName, RESERVED_KEYS } from './controls.js';
 import { fmt } from './text.js';
+import { formatDistance } from './hud-ui.js';
 
 const KEY = 'glamis-settings-v1';
 
@@ -275,6 +276,10 @@ export class Menu {
   _missionsPage() {
     const box = el('div');
     const missions = this.api.getMissions?.() || [];
+    const trackedM = missions.find((m) => m.tracked);
+    box.append(el('div', 'menu-summary', trackedM
+      ? `${fmt('当前追踪：{title}', { title: trackedM.title })}${Number.isFinite(trackedM.distanceM) ? ` · ${formatDistance(trackedM.distanceM)}` : ''}`
+      : fmt('未选择追踪任务')));
     const groups = [
       ['主线', missions.filter((m) => m.type === 'main' && m.status !== 'completed')],
       ['可选', missions.filter((m) => m.type === 'optional' && m.status !== 'completed')],
@@ -289,23 +294,40 @@ export class Menu {
       const list = el('div', 'menu-list');
       for (const m of items) {
         const done = m.status === 'completed';
-        const sub = done
-          ? fmt('已完成 · 查看现场记录')
-          : (m.tracked ? `${fmt('当前追踪')} · ${fmt('取消追踪')}` : `${fmt('可追踪')} · ${fmt('追踪此任务')}`);
-        const b = this._listButton(m.title, sub, () => {
+        const expanded = done && this._recordId === m.id;
+        // 单张任务卡：标题 + 状态徽标 + 目标句 + 地标/距离（或记录提示），层级比拆成多行说明更清楚
+        const b = el('button', 'menu-opt menu-mission');
+        b.type = 'button';
+        const head = el('div', 'mission-head');
+        head.append(el('strong', '', m.title));
+        const badge = done ? fmt('已完成') : (m.tracked ? fmt('当前追踪') : fmt('可追踪'));
+        head.append(el('span', 'mission-badge' + (done ? ' done' : m.tracked ? ' tracked' : ''), badge));
+        b.append(head);
+        if (m.objective) b.append(el('small', 'mission-obj', m.objective));
+        const meta = [];
+        if (done) meta.push(expanded ? fmt('点按收起记录') : fmt('查看现场记录'));
+        else {
+          if (m.landmark) meta.push(fmt('地标：{name}', { name: m.landmark }));
+          if (Number.isFinite(m.distanceM)) meta.push(formatDistance(m.distanceM));
+        }
+        if (meta.length) b.append(el('small', 'mission-meta', meta.join(' · ')));
+        b.onclick = () => {
           if (done) { this._recordId = this._recordId === m.id ? null : m.id; this._sound('confirm'); this._render(); return; }
           if (m.tracked) this.api.untrackMission?.(m.id); else this.api.trackMission?.(m.id);
+          this._sound('confirm');
           this._render();
-        });
-        if (m.tracked) b.classList.add('on');
-        if (done && this._recordId === m.id) b.classList.add('on');
+        };
+        if (m.tracked || expanded) b.classList.add('on');
         list.append(b);
-        if (done && this._recordId === m.id) {
+        if (expanded) {
           const rec = this.api.getMissionRecord?.(m.id);
-          list.append(el('div', 'menu-note', rec?.body || m.objective || fmt('既有记录')));
-          if (rec?.completedAt) list.append(el('div', 'menu-note', fmt('完成时间：{time}', { time: formatTimestamp(rec.completedAt) })));
-          list.append(el('div', 'menu-note', fmt('只读现场记录；不可重新接取。')));
-        } else if (!done && m.objective) list.append(el('div', 'menu-note', m.objective));
+          const recBox = el('div', 'menu-record');
+          recBox.append(el('strong', '', fmt('现场记录')));
+          recBox.append(el('div', '', rec?.body || m.objective || fmt('既有记录')));
+          if (rec?.completedAt) recBox.append(el('small', '', fmt('完成时间：{time}', { time: formatTimestamp(rec.completedAt) })));
+          recBox.append(el('small', '', fmt('只读现场记录；不可重新接取。')));
+          list.append(recBox);
+        }
       }
       box.append(list);
     }

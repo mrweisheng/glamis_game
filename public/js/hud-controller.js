@@ -20,6 +20,16 @@ export function createHudController({ hud, radar, settings, missions, parking, v
     toastTimer = 2.2;
   }
 
+  // 现场过程交互的定制短句（与各站点的过程声、机构动作一致）
+  const PROCESS_TEXT = {
+    M01: fmt('翻片落位，保持停车'),
+    M02: fmt('阀门打开，保持停车'),
+    M03: fmt('正在送电，保持停车'),
+    M04: fmt('校正指向板，保持停车'),
+    M05: fmt('放开风袋，保持停车'),
+    M06: fmt('校准观景框，保持停车'),
+  };
+
   function updateMissionHud(dt) {
     const car = getCar();
     const tracked = missions.getTracked();
@@ -28,7 +38,17 @@ export function createHudController({ hud, radar, settings, missions, parking, v
       const point = obj?.point || tracked.position;
       const objective = obj?.textKey ? (T(obj.textKey) || obj.text) : (obj?.text || T(tracked.objectiveKey));
       const d = Math.hypot(car.pos.x - point.x, car.pos.z - point.z);
-      hud.setMission({ title: T(tracked.titleKey), objective, distanceText: formatDistance(d) });
+      // 已停在现场交互点旁时不再显示“0 米”，改为明确的状态词。
+      const onsite = obj?.kind !== 'route' && !obj?.completed && d <= (tracked.interaction?.radiusM || 8);
+      const steps = tracked.route?.steps?.length || 0;
+      const stepText = obj?.kind === 'route' && steps > 1 && Number.isInteger(obj.stepIndex)
+        ? fmt('步骤 {i}/{n}', { i: obj.stepIndex + 1, n: steps }) : '';
+      hud.setMission({
+        title: T(tracked.titleKey), objective,
+        distanceText: onsite ? fmt('已在现场') : formatDistance(d),
+        stepText,
+        tag: tracked.type === 'optional' ? fmt('可选 · 正在追踪') : fmt('正在追踪'),
+      });
     } else {
       hud.setMission(null);
     }
@@ -53,13 +73,20 @@ export function createHudController({ hud, radar, settings, missions, parking, v
         : fmt('减速到 {max} km/h 以下再按', { max });
       hud.setInteraction({ text: fmt('停稳后可操作'), sub, showBar: false });
     } else if (ps.state === PARKING_STATE.READY) {
-      hud.setInteraction({ text: fmt('{key} {action}', { key: keyLabel('interact'), action: ps.target.actionLabel }), sub: '', showBar: false });
-    } else if (ps.target.id === 'M02') {
-      hud.setInteraction({ text: fmt('阀门打开，保持停车'), sub: fmt('移车可取消'), showBar: true, progress: ps.progress });
-    } else if (ps.target.id === 'M03') {
-      hud.setInteraction({ text: fmt('正在送电，移车可取消'), sub: '', showBar: true, progress: ps.progress });
+      const rec = ps.target.record;
+      hud.setInteraction({
+        key: keyLabel('interact'),
+        text: ps.target.actionLabel,
+        sub: rec?.titleKey ? T(rec.titleKey) : '',
+        showBar: false,
+      });
     } else {
-      hud.setInteraction({ text: fmt('正在操作，保持车辆静止'), sub: fmt('移车可取消'), showBar: true, progress: ps.progress });
+      hud.setInteraction({
+        text: PROCESS_TEXT[ps.target.id] || fmt('正在操作，保持车辆静止'),
+        sub: fmt('移车可取消'),
+        showBar: true,
+        progress: ps.progress,
+      });
     }
     hud.update(dt);
   }
@@ -84,7 +111,9 @@ export function createHudController({ hud, radar, settings, missions, parking, v
       const inRange = vehicles.filter(b => Math.hypot(b.x - car.pos.x, b.z - car.pos.z) <= radar.range).length;
       const rng = radar.range >= 1000 ? fmt('{v} 公里', { v: radar.range / 1000 }) : fmt('{v} 米', { v: radar.range });
       // 单人离线默认无电脑车：不显示误导性的“范围内 0/0”，只保留范围刻度说明。
-      $('radarinfo').textContent = vehicles.length ? fmt('范围内 {n}/{total} · {range}', { n: inRange, total: vehicles.length, range: rng }) : '';
+      $('radarinfo').textContent = vehicles.length
+        ? fmt('范围内 {n}/{total} · {range}', { n: inRange, total: vehicles.length, range: rng })
+        : fmt('范围 {range}', { range: rng });
     }
     if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').style.opacity = 0; }
   }

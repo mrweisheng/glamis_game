@@ -29,6 +29,7 @@ export function tachometerState(spec = {}, rpm = 0) {
 export class HudUI {
   constructor() {
     this.mission = $('mission-hud');
+    this.missionTag = $('mission-tag');
     this.missionName = $('mission-name');
     this.missionObjective = $('mission-objective');
     this.missionDistance = $('mission-distance');
@@ -56,14 +57,15 @@ export class HudUI {
   }
 
   setMission(mission) {
-    const key = mission ? `${mission.title}|${mission.objective}|${mission.distanceText}` : '';
+    const key = mission ? `${mission.tag || ''}|${mission.title}|${mission.objective}|${mission.distanceText}|${mission.stepText || ''}` : '';
     if (key === this._missionKey) return;
     this._missionKey = key;
     this.mission.classList.toggle('hidden', !mission);
     if (!mission) return;
+    if (this.missionTag) this.missionTag.textContent = mission.tag || fmt('正在追踪');
     this.missionName.textContent = mission.title || '';
     this.missionObjective.textContent = mission.objective || '';
-    this.missionDistance.textContent = mission.distanceText || '';
+    this.missionDistance.textContent = [mission.distanceText, mission.stepText].filter(Boolean).join(' · ');
   }
 
   setDriveMode(state) {
@@ -77,14 +79,25 @@ export class HudUI {
     this.driveHint.textContent = state.hint || '';
   }
 
-  // state: { text, sub, progress (0..1 | null), showBar }
+  // state: { key, text, sub, progress (0..1 | null), showBar }
   setInteraction(state) {
-    const key = state ? `${state.text}|${state.sub}|${state.showBar}|${Math.round((state.progress || 0) * 100)}` : '';
+    const key = state ? `${state.key || ''}|${state.text}|${state.sub}|${state.showBar}|${Math.round((state.progress || 0) * 100)}` : '';
     if (key === this._interactKey) return;
     this._interactKey = key;
     this.interact.classList.toggle('hidden', !state);
     if (!state) return;
-    this.interactText.textContent = state.text || '';
+    // 键帽 + 动作词分开展示；textContent 仍为“F 启动泵站”这类完整短句，保持既有断言与读屏可读。
+    this.interactText.textContent = '';
+    if (state.key) {
+      const k = document.createElement('kbd');
+      k.className = 'keycap';
+      k.textContent = state.key;
+      this.interactText.append(k);
+    }
+    const label = document.createElement('span');
+    label.textContent = (state.key && state.text ? ' ' : '') + (state.text || '');
+    this.interactText.append(label);
+    this.interact.dataset.mode = state.showBar ? 'busy' : (state.key ? 'ready' : 'hint');
     this.interactSub.textContent = state.sub || '';
     this.interactBar.classList.toggle('hidden', !state.showBar);
     this.interactFill.style.width = `${Math.round(Math.max(0, Math.min(1, state.progress || 0)) * 100)}%`;

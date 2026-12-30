@@ -34,27 +34,35 @@
   #radar { width: 230px; height: 230px; display: block; filter: drop-shadow(0 4px 14px rgba(0,0,0,.5)); }
   #radarinfo { text-align: center; font-size: 12px; margin-top: 4px; text-shadow: 0 1px 4px #000; opacity: .9; }
 
-  /* 任务 HUD：任务名 + 一句目标 + 直线距离 */
-  #mission-hud { position: fixed; left: 18px; top: 76px; max-width: 360px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.4);
-    text-shadow: 0 1px 4px #000; user-select: none; }
+  /* 任务 HUD：任务名 + 一句目标 + 直线距离（左侧金色竖条表示当前追踪） */
+  #mission-hud { position: fixed; left: 18px; top: 76px; max-width: 372px; padding: 9px 13px 10px; border-radius: 10px; background: rgba(0,0,0,.44);
+    border-left: 3px solid rgba(255,207,122,.85); text-shadow: 0 1px 4px #000; user-select: none; }
   #mission-hud .tagline { font-size: 11px; letter-spacing: 2px; color: #ffcf7a; }
   #mission-name { font-size: 17px; font-weight: 700; margin-top: 2px; }
-  #mission-objective { font-size: 13px; opacity: .9; margin-top: 2px; }
-  #mission-distance { font-size: 13px; opacity: .85; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  #mission-objective { font-size: 13px; opacity: .92; margin-top: 2px; line-height: 1.45; }
+  #mission-distance { font-size: 13px; opacity: .9; margin-top: 5px; font-variant-numeric: tabular-nums; color: #ffe2b4; }
   /* 皮卡四驱状态 */
   #drive-hud { position: fixed; right: 28px; top: 154px; text-align: right; text-shadow: 0 2px 8px rgba(0,0,0,.6); user-select: none; }
   #drive-mode { font-size: 26px; font-weight: 800; background: rgba(0,0,0,.35); border-radius: 8px; padding: 2px 12px; }
   #drive-mode.low { background: #c8430f; }
   #drive-hint { font-size: 12px; opacity: .85; margin-top: 4px; }
-  /* 停车交互提示：底中单行短句 + 进度条；HUD 隐藏时仍保留 */
-  #interact { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; padding: 8px 16px; border-radius: 10px;
-    background: rgba(0,0,0,.55); text-shadow: 0 1px 4px #000; user-select: none; z-index: 6; }
+  /* 停车交互提示：底中单行短句（键帽 + 动作）+ 站点名 + 进度条；HUD 隐藏时仍保留 */
+  #interact { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; padding: 10px 20px 11px; min-width: 190px; max-width: 380px;
+    border-radius: 12px; background: rgba(16,10,6,.76); border: 1px solid rgba(255,207,122,.28); box-shadow: 0 10px 28px rgba(0,0,0,.38);
+    text-shadow: 0 1px 4px #000; user-select: none; z-index: 6; backdrop-filter: blur(4px); }
   #interact.hidden { display: none; }
-  #interact-text { font-size: 16px; font-weight: 700; }
-  #interact-sub { font-size: 12px; opacity: .85; margin-top: 2px; }
-  #interact-bar { width: 220px; height: 6px; margin: 6px auto 0; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+  #interact-text { display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 17px; font-weight: 800; letter-spacing: .5px; }
+  #interact-text .keycap, .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 6px;
+    background: rgba(255,207,122,.16); border: 1px solid rgba(255,207,122,.8); border-bottom-width: 2px; color: #ffe2b0;
+    font: 800 14px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; box-sizing: border-box; }
+  #interact[data-mode="ready"] .keycap { animation: keyglow 1.8s ease-in-out infinite; }
+  @keyframes keyglow { 50% { background: rgba(255,207,122,.34); box-shadow: 0 0 12px rgba(255,190,90,.35); } }
+  @media (prefers-reduced-motion: reduce) { #interact[data-mode="ready"] .keycap { animation: none; } }
+  #interact-sub { font-size: 12px; opacity: .82; margin-top: 3px; letter-spacing: .3px; }
+  #interact-sub:empty { display: none; }
+  #interact-bar { width: 264px; max-width: 100%; height: 8px; margin: 8px auto 0; border-radius: 4px; background: rgba(255,255,255,.18); overflow: hidden; }
   #interact-bar.hidden { display: none; }
-  #interact-fill { height: 100%; width: 0; background: #ffb000; }
+  #interact-fill { height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #ffa71a, #ffd27a); box-shadow: 0 0 10px rgba(255,180,60,.55); transition: width .08s linear; }
   /* 解锁 / 世界事件横幅：一次性出现，不阻断驾驶 */
   #banner { position: fixed; top: 24%; left: 50%; transform: translateX(-50%); min-width: 320px; max-width: 560px; text-align: center; padding: 14px 20px;
     border-radius: 14px; background: rgba(20,13,8,.86); border: 1px solid rgba(255,207,122,.4); text-shadow: 0 2px 8px #000; z-index: 7; }
@@ -63,8 +71,8 @@
   #banner-body { font-size: 14px; margin-top: 6px; opacity: .92; }
   #banner-hint { font-size: 12px; margin-top: 8px; opacity: .7; }
   /* 现场记录卡：不阻断驾驶，可关闭 */
-  #record-card { position: fixed; right: 28px; bottom: 268px; width: 320px; padding: 12px 16px; border-radius: 12px; background: rgba(20,13,8,.86);
-    border: 1px solid rgba(255,255,255,.14); z-index: 6; }
+  #record-card { position: fixed; right: 28px; bottom: 268px; width: 330px; padding: 12px 16px; border-radius: 12px; background: rgba(20,13,8,.9);
+    border: 1px solid rgba(255,255,255,.14); border-left: 3px solid #ffcf7a; box-shadow: 0 10px 28px rgba(0,0,0,.35); z-index: 6; }
   #record-card.hidden { display: none; }
   #record-title { font-size: 15px; font-weight: 800; color: #ffcf7a; }
   #record-body { font-size: 13px; margin-top: 6px; line-height: 1.5; }
@@ -81,8 +89,29 @@
   .map-summary { margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; background: rgba(255,207,122,.08); border: 1px solid rgba(255,207,122,.24); font-size: 12px; line-height: 1.45; }
   #map-canvas.dragging { cursor: grabbing; }
   #map-paused { position: absolute; left: 16px; top: 12px; font-size: 12px; opacity: .75; }
-  #map-legend { position: absolute; left: 16px; bottom: 14px; font-size: 12px; opacity: .85; line-height: 1.6; }
-  #map-side { width: 360px; max-width: 42vw; overflow: auto; padding: 18px 20px; border-left: 1px solid rgba(255,255,255,.1); background: rgba(28,20,14,.9); }
+  #map-legend { position: absolute; left: 16px; bottom: 14px; font-size: 12px; opacity: .88; line-height: 1.6; display: flex; flex-direction: column; gap: 3px;
+    padding: 8px 10px; border-radius: 8px; background: rgba(12,8,5,.55); }
+  .legend-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,.65); box-sizing: border-box; }
+  .legend-dot.explored { background: #c79a63; }
+  .legend-dot.fog { background: #2a1f15; border-color: rgba(255,255,255,.28); }
+  .legend-dot.car { background: #4a9be8; }
+  .legend-dot.other { background: #d6d6d6; }
+  .legend-dot.mission { background: #ffcf7a; }
+  .legend-dot.target { background: #ff8a3c; box-shadow: 0 0 0 2px rgba(255,138,60,.35); }
+  .legend-note { opacity: .65; margin-top: 1px; }
+  #map-side { width: 360px; max-width: 42vw; overflow: auto; padding: 18px 20px; border-left: 1px solid rgba(255,255,255,.1); background: rgba(28,20,14,.9);
+    scrollbar-width: thin; scrollbar-color: rgba(255,207,122,.4) transparent; }
+  #map-side::-webkit-scrollbar { width: 8px; }
+  #map-side::-webkit-scrollbar-thumb { background: rgba(255,207,122,.35); border-radius: 4px; }
+  .map-summary small { display: block; opacity: .72; font-size: 11px; margin-top: 3px; line-height: 1.4; }
+  @media (max-height: 760px) {
+    #map-side { padding: 12px 14px; }
+    .map-item { padding: 6px 9px; }
+    .map-item small { font-size: 11px; }
+    #map-side h3 { margin: 9px 0 4px; }
+  }
   #map-side h2 { margin: 0 0 8px; font-size: 18px; letter-spacing: 2px; color: #ffcf7a; }
   #map-side h3 { margin: 14px 0 6px; font-size: 13px; letter-spacing: 1px; opacity: .8; }
   .map-item { display: block; width: 100%; text-align: left; font: inherit; color: #fff; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
@@ -142,6 +171,20 @@
   .menu-slot .menu-slot-info { flex: 1; min-width: 200px; font-size: 13px; }
   .menu-slot .menu-slot-info small { display: block; opacity: .65; font-size: 12px; margin-top: 2px; }
   .menu-note { font-size: 12px; opacity: .7; margin-top: 10px; }
+  .menu-summary { margin: 0 0 12px; padding: 8px 11px; border-radius: 8px; background: rgba(255,207,122,.08); border: 1px solid rgba(255,207,122,.24); font-size: 12px; line-height: 1.45; }
+  .menu-mission { display: flex; flex-direction: column; gap: 3px; }
+  .mission-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .mission-head strong { font-size: 14px; }
+  .mission-badge { font-size: 11px; line-height: 1.5; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2); opacity: .8; white-space: nowrap; }
+  .mission-badge.tracked { background: #c8430f; border-color: #ff7a3c; opacity: 1; }
+  .mission-badge.done { color: #a6e3af; border-color: rgba(130,220,150,.45); opacity: 1; }
+  .menu-mission.on .mission-badge { border-color: rgba(255,255,255,.55); background: rgba(0,0,0,.22); }
+  .menu-mission.on .mission-badge.done { color: #d9ffdf; border-color: rgba(210,255,220,.8); }
+  .menu-list button small.mission-obj { opacity: .82; font-size: 12px; margin-top: 1px; }
+  .menu-list button small.mission-meta { opacity: .58; font-size: 11px; margin-top: 1px; }
+  .menu-record { margin: 2px 0 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,207,122,.3); background: rgba(255,207,122,.08); font-size: 12px; line-height: 1.55; }
+  .menu-record strong { display: block; color: #ffcf7a; margin-bottom: 2px; }
+  .menu-record small { display: block; opacity: .68; margin-top: 4px; }
   .menu-dialog { padding: 12px 0; }
   .menu-dialog .menu-section { font-size: 15px; color: #ffcf7a; margin: 8px 0 12px; }
   .menu-dialog .menu-note { font-size: 13px; opacity: .88; margin-top: 8px; line-height: 1.5; }
