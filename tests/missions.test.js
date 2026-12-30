@@ -107,11 +107,11 @@ test('可选任务未发现前隐藏，发现后永久进入列表且不阻塞�
   const missions = new MissionSystem();
   assert.equal(missions.getStatus('O01'), MISSION_STATUS.HIDDEN);
   assert.equal(missions.getDiscoveredOptionalIds().length, 0);
-  const events = missions.discover('O01', 'proximity');
+  const events = missions.discover('O01', 'scene_clue');
   assert.equal(events.length, 1);
   assert.equal(missions.getStatus('O01'), MISSION_STATUS.AVAILABLE);
   assert.deepEqual(missions.getDiscoveredOptionalIds(), ['O01']);
-  missions.discover('O01', 'proximity');
+  missions.discover('O01', 'scene_clue');
   assert.equal(missions.getStatus('O01'), MISSION_STATUS.AVAILABLE);
   missions.complete('M03');
   assert.ok(missions.unlockedVehicles.includes('pickup'));
@@ -174,4 +174,31 @@ test('序列化可恢复任务、解锁、追踪与可选发现', () => {
   assert.deepEqual(restored.getAvailableMainIds(), ['M01', 'M02']);
 });
 
+test('现场线索（scene_clue）按设施锚点半径发现，已发现后不重复触发', () => {
+  const missions = new MissionSystem();
+  const o01 = MISSION_DATA.find((m) => m.id === 'O01');
+  assert.deepEqual(o01.discovery.methods, ['scene_clue']);
+  const r = o01.discovery.radiusM;
+  const anchor = o01.propAnchor;
 
+  // 半径外：不发现
+  assert.equal(missions.checkProximity(anchor.x + r + 5, anchor.z, 1).length, 0);
+  assert.equal(missions.getStatus('O01'), MISSION_STATUS.HIDDEN);
+
+  // 进入场景线索半径：以 scene_clue 真实触发
+  const events = missions.checkProximity(anchor.x + r - 1, anchor.z, 2);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'mission.discovered');
+  assert.equal(events[0].method, 'scene_clue');
+  assert.equal(missions.getStatus('O01'), MISSION_STATUS.AVAILABLE);
+  assert.equal(missions.discoveredBy.O01, 'scene_clue');
+
+  // 已发现后不重复返回
+  assert.equal(missions.checkProximity(anchor.x, anchor.z, 3).length, 0);
+
+  // 仍声明 proximity 的任务继续按 position 触发
+  const o03 = MISSION_DATA.find((m) => m.id === 'O03');
+  assert.ok(o03.discovery.methods.includes('proximity'));
+  const prox = missions.checkProximity(o03.position.x + o03.discovery.radiusM - 1, o03.position.z, 4);
+  assert.ok(prox.some((e) => e.missionId === 'O03' && e.method === 'proximity'));
+});

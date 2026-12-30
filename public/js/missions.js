@@ -185,11 +185,26 @@ export class MissionSystem {
   checkProximity(x, z, time = null) {
     const events = [];
     for (const m of MISSION_DATA) {
-      if (m.type !== 'optional' || this.getStatus(m.id) !== MISSION_STATUS.HIDDEN || !m.position) continue;
+      if (m.type !== 'optional' || this.getStatus(m.id) !== MISSION_STATUS.HIDDEN) continue;
+      const methods = Array.isArray(m.discovery?.methods) ? m.discovery.methods : [];
       const radius = m.discovery?.radiusM ?? 100;
-      const dx = x - m.position.x, dz = z - m.position.z;
-      if (dx * dx + dz * dz <= radius * radius) {
-        events.push(...this.discover(m.id, 'proximity', { source: 'proximity', time }));
+      // 场景线索：以现场物件锚点（propAnchor，其次交互点/坐标）为圆心，接近即发现。
+      if (methods.includes('scene_clue')) {
+        const anchor = m.propAnchor || m.interaction?.point || m.position;
+        if (anchor) {
+          const dx = x - anchor.x, dz = z - anchor.z;
+          if (dx * dx + dz * dz <= radius * radius) {
+            events.push(...this.discover(m.id, 'scene_clue', { source: 'scene_clue', time }));
+            continue;
+          }
+        }
+      }
+      // 普通 proximity 仍以任务地标坐标（position）为圆心。
+      if (methods.includes('proximity') && m.position) {
+        const dx = x - m.position.x, dz = z - m.position.z;
+        if (dx * dx + dz * dz <= radius * radius) {
+          events.push(...this.discover(m.id, 'proximity', { source: 'proximity', time }));
+        }
       }
     }
     return events;

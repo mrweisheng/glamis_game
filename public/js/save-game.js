@@ -6,6 +6,7 @@ import { MISSION_DATA, MISSION_BY_ID, PICKUP_SPAWN, getNewGameStart } from './mi
 import { MISSION_STATUS } from './mission-status.js';
 import { STABLE_FORBIDDEN_RADIUS_M, PICKUP_RECOVERY_ANCHOR } from './vehicle-slots.js';
 import { normalizeRouteState } from './route-progress.js';
+import { EXPLORATION, BITMAP_ENCODING, decodeBitmapRle } from './exploration.js';
 
 export const SAVE_VERSION = 1;
 export const SAVE_SLOT_COUNT = 3;
@@ -25,10 +26,11 @@ export const SAVE_REASONS = Object.freeze({
 export const GAMEPLAY_SETTING_KEYS = Object.freeze(['skin', 'gravity', 'grip', 'softness', 'steerAssist', 'wheelieControl', 'autoTrans']);
 const GAMEPLAY_RANGES = Object.freeze({ gravity: [1, 20], grip: [0.5, 1.5], softness: [0.4, 2] });
 const WORLD_LIMIT_M = 8500;
-const EXPLORATION_GRID = 512;
+// 探索规格只从 exploration.js 读取，避免扩展地图时两处硬编码漂移。
+const EXPLORATION_GRID = EXPLORATION.gridSize;
 const EXPLORATION_BITMAP_BYTES = EXPLORATION_GRID * EXPLORATION_GRID;
-const EXPLORATION_WORLD_SIZE = 16384;
-const EXPLORATION_CELL_SIZE = 32;
+const EXPLORATION_WORLD_SIZE = EXPLORATION.worldSize;
+const EXPLORATION_CELL_SIZE = EXPLORATION.cellSize;
 const VALID_MISSION_STATUS = new Set(Object.values(MISSION_STATUS));
 const MISSION_ID_SET = new Set(MISSION_DATA.map((m) => m.id));
 const NORTH_POLE = MISSION_BY_ID.M03?.interaction?.point || { x: 650, z: -1250 };
@@ -299,13 +301,21 @@ function normalizeExploration(raw, warnings) {
     return {};
   }
   let bytes = null;
+  let encodingOk = true;
   if (typeof raw.bitmap === 'string' && raw.bitmap.length > 0) {
     bytes = decodeBase64Bytes(raw.bitmap);
+    if (bytes && raw.bitmapEncoding === BITMAP_ENCODING.RLE) {
+      bytes = decodeBitmapRle(bytes, EXPLORATION_BITMAP_BYTES);
+    } else if (raw.bitmapEncoding !== undefined && raw.bitmapEncoding !== BITMAP_ENCODING.RAW) {
+      bytes = null;
+      encodingOk = false;
+    }
   } else if (Array.isArray(raw.bitmap)) {
     bytes = Uint8Array.from(raw.bitmap);
   } else if (raw.bitmap instanceof Uint8Array) {
     bytes = raw.bitmap;
   }
+  if (!encodingOk) warnings.push('exploration.bitmapEncoding');
   if (!bytes || bytes.length !== EXPLORATION_BITMAP_BYTES) {
     if (raw.bitmap !== undefined && raw.bitmap !== null && raw.bitmap !== '') warnings.push('exploration.bitmap');
     return {};

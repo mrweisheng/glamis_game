@@ -8,6 +8,7 @@ import {
 import { PICKUP_RECOVERY_ANCHOR } from '../public/js/vehicle-slots.js';
 import { getNewGameStart } from '../public/js/mission-data.js';
 import { createMissionSystem, MISSION_STATUS } from '../public/js/missions.js';
+import { ExplorationMap, BITMAP_ENCODING } from '../public/js/exploration.js';
 
 const EMPTY_BITMAP = Buffer.alloc(512 * 512).toString('base64');
 
@@ -471,4 +472,33 @@ test('M02 出口分支随存档往返保留，旧版本与非法分支被安全�
   } } });
   assert.equal(oldVersion.missions.routeProgress.M02.stepIndex, 0, '路线版本升级后部分旧进度回到第一步');
   assert.equal(oldVersion.missions.routeProgress.M02.branchId, null);
+});
+
+test('探索位图 rle-v1 存档通过校验并可由探索模块还原，未知编码与损坏位图被拒绝', async () => {
+  const { parseSaveText } = await import('../public/js/save-game.js');
+  const map = new ExplorationMap();
+  map.recordDrivingPosition(940, -800);
+  map.recordDrivingPosition(1000, -800);
+  map.activateNode('M03', 624, -1314, 'core');
+  map.commitNode('M03');
+
+  const parsed = parseSaveText(JSON.stringify(fullSnapshot({ exploration: map.serialize() })), { now: 1000 });
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.warnings, []);
+  assert.equal(parsed.snapshot.exploration.bitmapEncoding, BITMAP_ENCODING.RLE);
+
+  const restored = new ExplorationMap();
+  restored.load(JSON.parse(JSON.stringify(parsed.snapshot.exploration)));
+  assert.equal(restored.getExploredCount(), map.getExploredCount());
+  assert.equal(restored.isExploredAt(940, -800), true);
+  assert.equal(restored.isExploredAt(624 + 700, -1314), true);
+
+  const badEncoding = parseSaveText(JSON.stringify(fullSnapshot({ exploration: { ...map.serialize(), bitmapEncoding: 'zip-v9' } })), { now: 1000 });
+  assert.ok(badEncoding.warnings.includes('exploration.bitmapEncoding'));
+  assert.deepEqual(badEncoding.snapshot.exploration, {});
+
+  // 该 RLE 只覆盖 4 个格子，不等于整张 512×512 位图，必须拒绝
+  const badRle = parseSaveText(JSON.stringify(fullSnapshot({ exploration: { ...map.serialize(), bitmap: Buffer.from([1, 255, 0, 0, 1, 0]).toString('base64') } })), { now: 1000 });
+  assert.ok(badRle.warnings.includes('exploration.bitmap'));
+  assert.deepEqual(badRle.snapshot.exploration, {});
 });

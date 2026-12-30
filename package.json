@@ -13,7 +13,8 @@
     "perf": "node tools/perf-route.mjs",
     "journey": "node tools/e2e-journey.mjs",
     "assets:check": "node tools/world-assets-check.mjs",
-    "assets:fetch": "node tools/fetch-cc0-assets.mjs"
+    "assets:fetch": "node tools/fetch-cc0-assets.mjs",
+    "low-speed": "node tools/low-speed-bench.mjs"
   },
   "keywords": [],
   "author": "",

@@ -23,6 +23,41 @@ function clampInt(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// 探索位图编码：rle-v1 = 三元组 [值, 长度低字节, 长度高字节]，只表达 0/1 两种格子。
+// 未探索区（大片 0）与连续点亮区在真实存档里高度连续，压缩后字符数大幅下降；
+// 旧存档的全量 base64 位图（无 bitmapEncoding）仍可读取，不做破坏性迁移。
+export const BITMAP_ENCODING = Object.freeze({ RAW: 'raw-v1', RLE: 'rle-v1' });
+
+export function encodeBitmapRle(bytes) {
+  const out = [];
+  let i = 0;
+  while (i < bytes.length) {
+    const v = bytes[i] ? 1 : 0;
+    let run = 1;
+    while (i + run < bytes.length && (bytes[i + run] ? 1 : 0) === v && run < 0xffff) run++;
+    out.push(v, run & 0xff, (run >> 8) & 0xff);
+    i += run;
+  }
+  return Uint8Array.from(out);
+}
+
+export function decodeBitmapRle(rle, expectedLength) {
+  if (!(rle instanceof Uint8Array) || rle.length === 0 || rle.length % 3 !== 0) return null;
+  let total = 0;
+  for (let i = 1; i < rle.length; i += 3) total += rle[i] | (rle[i + 1] << 8);
+  if (total !== expectedLength) return null;
+  const out = new Uint8Array(total);
+  let p = 0;
+  for (let i = 0; i < rle.length; i += 3) {
+    const v = rle[i] ? 1 : 0;
+    const run = rle[i + 1] | (rle[i + 2] << 8);
+    if (run === 0) return null;
+    out.fill(v, p, p + run);
+    p += run;
+  }
+  return out;
+}
+
 function bytesToBase64(bytes) {
   if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
   let s = '';
@@ -193,7 +228,8 @@ export class ExplorationMap {
       version: 1,
       worldSize: EXPLORATION.worldSize,
       cellSize: CELL,
-      bitmap: bytesToBase64(this.bitmap),
+      bitmapEncoding: BITMAP_ENCODING.RLE,
+      bitmap: bytesToBase64(encodeBitmapRle(this.bitmap)),
       activeNodes: JSON.parse(JSON.stringify(this.activeNodes)),
     };
   }
@@ -211,7 +247,14 @@ export class ExplorationMap {
     if (snapshot.cellSize && snapshot.cellSize !== CELL) return this;
     let bytes = null;
     if (typeof snapshot.bitmap === 'string' && snapshot.bitmap.length > 0) {
-      try { bytes = base64ToBytes(snapshot.bitmap); } catch { bytes = null; }
+      try {
+        const raw = base64ToBytes(snapshot.bitmap);
+        if (snapshot.bitmapEncoding === BITMAP_ENCODING.RLE) {
+          bytes = decodeBitmapRle(raw, this.bitmap.length);
+        } else if (snapshot.bitmapEncoding === undefined || snapshot.bitmapEncoding === BITMAP_ENCODING.RAW) {
+          bytes = raw;
+        }
+      } catch { bytes = null; }
     } else if (Array.isArray(snapshot.bitmap)) {
       bytes = Uint8Array.from(snapshot.bitmap);
     } else if (snapshot.bitmap instanceof Uint8Array) {

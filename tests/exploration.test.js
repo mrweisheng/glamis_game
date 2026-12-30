@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ExplorationMap, EXPLORATION } from '../public/js/exploration.js';
+import { ExplorationMap, EXPLORATION, BITMAP_ENCODING } from '../public/js/exploration.js';
 
 test('探索网格按 32 m 划分并覆盖 16 km 真实地图', () => {
   const map = new ExplorationMap();
@@ -156,4 +156,39 @@ test('探索版本号：位图变化时递增，供地图雾层缓存失效', ()
   const v2 = map.version;
   map.load(map.serialize());
   assert.ok(map.version > v2, '读档替换位图后应递增');
+});
+
+test('探索位图以 rle-v1 序列化：体积显著小于全量位图，往返一致且兼容旧格式', () => {
+  const map = new ExplorationMap();
+  map.recordDrivingPosition(940, -800);
+  map.recordDrivingPosition(1200, -1100);
+  map.recordDrivingPosition(1500, -1400);
+  map.activateNode('M03', 624, -1314, 'core');
+  map.commitNode('M03');
+
+  const snapshot = map.serialize();
+  assert.equal(snapshot.bitmapEncoding, BITMAP_ENCODING.RLE);
+  const rawBase64 = Buffer.from(map.bitmap).toString('base64');
+  assert.ok(snapshot.bitmap.length < rawBase64.length / 20,
+    `压缩后应显著变小：${snapshot.bitmap.length} vs ${rawBase64.length}`);
+
+  const restored = new ExplorationMap();
+  restored.load(snapshot);
+  assert.equal(restored.getExploredCount(), map.getExploredCount());
+  for (const [x, z] of [[940, -800], [1200, -1100], [1500, -1400], [624, -1314], [-5000, 5000]]) {
+    assert.equal(restored.isExploredAt(x, z), map.isExploredAt(x, z), `坐标 (${x},${z}) 探索状态应一致`);
+  }
+
+  // 旧存档：无 bitmapEncoding 的全量 base64 位图仍可读取
+  const legacy = { ...snapshot, bitmap: rawBase64 };
+  delete legacy.bitmapEncoding;
+  const legacyRestored = new ExplorationMap();
+  legacyRestored.load(legacy);
+  assert.equal(legacyRestored.getExploredCount(), map.getExploredCount());
+
+  // 损坏的 RLE 不得覆盖当前位图，退回空图
+  const broken = { ...snapshot, bitmap: Buffer.from([1, 2, 3]).toString('base64') };
+  const empty = new ExplorationMap();
+  empty.load(broken);
+  assert.equal(empty.getExploredCount(), 0);
 });
