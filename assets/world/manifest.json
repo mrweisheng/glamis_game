@@ -3,6 +3,60 @@
   "generatedBy": "blender/world_props/build.py",
   "coordinateSystem": "glTF/Three: +X right, +Y up, +Z front (Blender -Y is front)",
   "assets": {
+    "bleachers": {
+      "file": "assets/world/bleachers.glb",
+      "bytes": 580076,
+      "tris": 14708,
+      "meta": {
+        "theme": "camp",
+        "role": "landmark",
+        "archetype": "bleachers",
+        "movable": [],
+        "budgetTris": 16000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "Bleachers_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "RustDark",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "Timber",
+        "TimberDark",
+        "Yellow"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Label": [
+          0.0,
+          2.85,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -3.694,
+          -0.22,
+          -0.93
+        ],
+        "max": [
+          3.694,
+          2.374,
+          1.09
+        ],
+        "size": [
+          7.388,
+          2.594,
+          2.02
+        ]
+      }
+    },
     "brake_board": {
       "file": "assets/world/brake_board.glb",
       "bytes": 184480,
@@ -135,6 +189,161 @@
           7.067,
           3.14,
           2.96
+        ]
+      }
+    },
+    "camp_canopy": {
+      "file": "assets/world/camp_canopy.glb",
+      "bytes": 426084,
+      "tris": 12108,
+      "meta": {
+        "theme": "camp",
+        "role": "landmark",
+        "archetype": "camp-canopy",
+        "movable": [],
+        "budgetTris": 16000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "CampCanopy_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Brass",
+        "ClothCream",
+        "ClothOrange",
+        "ClothSand",
+        "ConcreteDark",
+        "Iron",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Yellow"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Label": [
+          0.0,
+          4.55,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -5.099,
+          -0.18,
+          -3.347
+        ],
+        "max": [
+          5.099,
+          3.92,
+          3.347
+        ],
+        "size": [
+          10.199,
+          4.1,
+          6.694
+        ]
+      }
+    },
+    "camp_ramada": {
+      "file": "assets/world/camp_ramada.glb",
+      "bytes": 277696,
+      "tris": 6264,
+      "meta": {
+        "theme": "camp",
+        "role": "landmark",
+        "archetype": "camp-ramada",
+        "movable": [],
+        "budgetTris": 11000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "CampRamada_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "ClothCream",
+        "ClothSand",
+        "ConcreteDark",
+        "Iron",
+        "Rock",
+        "RockDark",
+        "Steel",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Label": [
+          0.0,
+          4.1,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -3.29,
+          -0.152,
+          -2.021
+        ],
+        "max": [
+          3.41,
+          3.721,
+          2.005
+        ],
+        "size": [
+          6.701,
+          3.873,
+          4.026
+        ]
+      }
+    },
+    "camper_trailer": {
+      "file": "assets/world/camper_trailer.glb",
+      "bytes": 322072,
+      "tris": 7820,
+      "meta": {
+        "theme": "camp",
+        "role": "prop",
+        "archetype": "camper-trailer",
+        "movable": [],
+        "budgetTris": 12000
+      },
+      "nodes": [
+        "CamperTrailer_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Blue",
+        "Brass",
+        "Cream",
+        "GlassDark",
+        "Iron",
+        "Orange",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Stencil",
+        "White"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -1.25,
+          -0.053,
+          -3.73
+        ],
+        "max": [
+          1.53,
+          4.345,
+          4.97
+        ],
+        "size": [
+          2.78,
+          4.398,
+          8.7
         ]
       }
     },
@@ -1519,6 +1728,62 @@
         ]
       }
     },
+    "overlook_deck": {
+      "file": "assets/world/overlook_deck.glb",
+      "bytes": 962688,
+      "tris": 26756,
+      "meta": {
+        "theme": "camp",
+        "role": "landmark",
+        "archetype": "overlook-deck",
+        "movable": [],
+        "budgetTris": 28000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "OverlookDeck_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Brass",
+        "Concrete",
+        "ConcreteDark",
+        "GlassDark",
+        "Iron",
+        "Rock",
+        "RockDark",
+        "Rubber",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Label": [
+          0.0,
+          3.35,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -4.952,
+          -0.445,
+          -2.474
+        ],
+        "max": [
+          4.785,
+          2.584,
+          3.68
+        ],
+        "size": [
+          9.737,
+          3.029,
+          6.154
+        ]
+      }
+    },
     "overlook_frame": {
       "file": "assets/world/overlook_frame.glb",
       "bytes": 581796,
@@ -2572,6 +2837,56 @@
           3.564,
           4.074,
           3.5
+        ]
+      }
+    },
+    "swing_set": {
+      "file": "assets/world/swing_set.glb",
+      "bytes": 446248,
+      "tris": 11004,
+      "meta": {
+        "theme": "camp",
+        "role": "landmark",
+        "archetype": "swing-set",
+        "movable": [],
+        "budgetTris": 12000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "SwingSet_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "ConcreteDark",
+        "Iron",
+        "Rock",
+        "Steel",
+        "SteelDark",
+        "Timber"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Label": [
+          0.0,
+          4.15,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.95,
+          -0.137,
+          -1.23
+        ],
+        "max": [
+          2.95,
+          3.31,
+          1.548
+        ],
+        "size": [
+          5.9,
+          3.447,
+          2.778
         ]
       }
     },

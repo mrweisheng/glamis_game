@@ -112,6 +112,13 @@ export const CONTRACT = {
     dynamic: [],
     anchors: ['Beacon', 'Label'],
   },
+  // ---- 营地与地标结构（landmarks.js / scenery.js 使用，可缩放复用）----
+  overlook_deck: { movable: [], dynamic: [], anchors: ['Label'] },
+  swing_set: { movable: [], dynamic: [], anchors: ['Label'] },
+  bleachers: { movable: [], dynamic: [], anchors: ['Label'] },
+  camp_canopy: { movable: [], dynamic: [], anchors: ['Label'] },
+  camp_ramada: { movable: [], dynamic: [], anchors: ['Label'] },
+  camper_trailer: { movable: [], dynamic: [], anchors: [] },
 };
 
 const MAX_BYTES = 3.5 * 1024 * 1024;

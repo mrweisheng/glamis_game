@@ -1168,7 +1168,7 @@ def _preview_world(sun_az=35.0, sun_el=42.0):
     return ground
 
 
-def render_views(name, views, sun_az=35.0, sun_el=42.0, res=(1280, 720)):
+def render_views(name, views, sun_az=35.0, sun_el=42.0, res=(1280, 720), shadows=True):
     """渲染预览图：views=[{file, pos, target, lens}]，保存到 docs/previews/world/。"""
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     scene = bpy.context.scene
@@ -1181,7 +1181,7 @@ def render_views(name, views, sun_az=35.0, sun_el=42.0, res=(1280, 720)):
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
     scene.render.film_transparent = False
-    for attr, val in (('taa_render_samples', 24), ('use_gtao', True), ('use_shadows', True)):
+    for attr, val in (('taa_render_samples', 24), ('use_gtao', True), ('use_shadows', bool(shadows))):
         try:
             setattr(scene.eevee, attr, val)
         except Exception:

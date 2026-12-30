@@ -637,7 +637,7 @@ async function main() {
         hint: fmt('按 {key} 关闭', { key: keyLabel('interact') }),
         seconds: 14,
       });
-      sfx.play('mission.complete', { variant: m.id === 'M03' ? 'northPole' : undefined });
+      sfx.play('mission.complete', { variant: m.id });
       if (node.activated) startNodePulse(node.animation);
     } else if (ev.type === MISSION_EVENT.VEHICLE_UNLOCKED) {
       slots.unlock(ev.vehicleId);
@@ -677,7 +677,7 @@ async function main() {
         if (!parking.getState().immediate) sfx.play('parking.press');
         return;
       }
-      if (ev.type === PARKING_EVENT.STARTED) { if (!parking.getState().immediate) sfx.play('parking.loop'); return; }
+      if (ev.type === PARKING_EVENT.STARTED) { if (!parking.getState().immediate) sfx.play('parking.loop', { variant: parkingTargetId }); return; }
       if (ev.type === PARKING_EVENT.CANCELLED) { sfx.stop('parking.loop'); toast(fmt('已取消，可重新操作')); return; }   // 取消没有惩罚音
       if (ev.type === PARKING_EVENT.COMPLETED) {
         sfx.stop('parking.loop');

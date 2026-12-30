@@ -79,6 +79,21 @@ test('世界资产：十个主题站点已接入配方且资产/锚点/机制节
   }
 });
 
+test('世界资产：GLB 路径清单与 manifest 一一对应，营地地标结构已登记', async () => {
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+  const { WORLD_ASSET_FILES } = await import('../public/js/world-asset-files.js');
+  const stems = Object.values(WORLD_ASSET_FILES).map((p) => path.basename(p, '.glb')).sort();
+  const keys = Object.keys(manifest.assets).sort();
+  assert.deepEqual(stems, keys, 'WORLD_ASSET_FILES 与 manifest 资产列表不一致');
+  for (const [key, stem] of Object.entries({
+    overlookDeck: 'overlook_deck', swingSet: 'swing_set', bleachers: 'bleachers',
+    campCanopy: 'camp_canopy', campRamada: 'camp_ramada', camperTrailer: 'camper_trailer',
+  })) {
+    assert.ok(WORLD_ASSET_FILES[key]?.endsWith(`${stem}.glb`), `缺少营地地标资产登记 ${key}`);
+    assert.ok(manifest.assets[stem], `${stem} 未构建进 manifest`);
+  }
+});
+
 test('世界资产：第三方 CC0 资产有来源/许可台账且不占任务点专用配方', () => {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
   const third = Object.entries(manifest.assets).filter(([, e]) => e.meta?.thirdParty);

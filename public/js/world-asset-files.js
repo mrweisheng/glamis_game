@@ -23,6 +23,13 @@ export const WORLD_ASSET_FILES = {
   twinRock: 'assets/world/twin_rock.glb',
   gapPaddle: 'assets/world/gap_paddle.glb',
   lookbackFrame: 'assets/world/lookback_frame.glb',
+  // 营地与地标结构（替换旧程序化盒拼件）
+  overlookDeck: 'assets/world/overlook_deck.glb',
+  swingSet: 'assets/world/swing_set.glb',
+  bleachers: 'assets/world/bleachers.glb',
+  campCanopy: 'assets/world/camp_canopy.glb',
+  campRamada: 'assets/world/camp_ramada.glb',
+  camperTrailer: 'assets/world/camper_trailer.glb',
   // 第三方 CC0 扫描资产（Poly Haven；来源/许可见 assets/third_party/sources.json 与 manifest thirdParty）
   natureRockA: 'assets/world/nature_rock_a.glb',
   natureRockB: 'assets/world/nature_rock_b.glb',

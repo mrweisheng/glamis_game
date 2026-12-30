@@ -87,7 +87,7 @@ node server.js 8080
 | `public/` | 游戏本体：`index.html`、`js/`、`vendor/`（three.js r186） |
 | `public/data/` | 格拉米斯高程数据（`height_fine.u16`、`height_coarse.u16`、`terrain.json`） |
 | `assets/` | 车辆模型（`.glb` + `physics.json`）、车手手臂、引擎录音、沙地贴图 |
-| `assets/world/` | 任务三站、整车间棚、通用现场站、道班房与发车拱门的 Blender 模型（`.glb`） |
+| `assets/world/` | 任务三站、整车间棚、通用现场站、道班房与发车拱门、十主题站点、观景台/凉棚/天幕/看台/秋千/旅行房车，以及 24 件 Poly Haven CC0 环境道具的 Blender/规范化模型（50 个 `.glb`） |
 | `blender/offroad_pickup/` | 原创皮卡 Blender 源脚本与构建文件 |
 | `blender/world_props/` | 世界建筑与设施 Blender 源脚本（含公共建模库、资源脚本与预览渲染） |
 | `docs/` | 设计案、关卡卡、UI、视觉/音频方向包、Gate 与内审记录 |
@@ -109,8 +109,10 @@ node server.js 8080
 - `world-assets.js`：世界建筑与设施 GLB 预加载、实例克隆、`Anchor_*` 锚点读取、牌面画布贴图与灯具材质控制。
 - `site-recipes.js`：任务现场配方表（任务 → GLB / 动态材质 / 发光与标签锚点 / 机制节点），新主题点位登记即用。
 - `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化（三站 GLB 专用工厂 + 配方驱动通用现场站）。
+- `audio-sfx.js`：WebAudio 合成音效总线（操作反馈、按站点分层的停车过程声与任务结果音）。
+- `scenery.js`：营地生活带（`camper_trailer.glb` 实例化房车、双坡帆布天幕、鞭旗与夜间门廊灯）。
 - `nature-scatter.js`：第三方 CC0 岩石/灌木/沙漠树的 `InstancedMesh` 散布（缺失时回退低模）。
-- `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群（道班房与发车拱门使用 GLB 模型）。
+- `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群（道班房、拱门、观景台、凉棚、天幕、看台、秋千使用 GLB 模型，生活杂物用 CC0 道具/`InstancedMesh` 散布）。
 - `visual-zones.js`：把五种地表面域烘焙成地形视觉遮罩。
 - `track-log.js`：本地车辙记录与 IndexedDB 48 小时持久化。
 - `text.js`：简体中文文本表与 `fmt` / `T` 工具，无英文回退或语言切换。

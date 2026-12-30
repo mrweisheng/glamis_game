@@ -274,6 +274,18 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     return inst.root;
   };
 
+  // 手工地标 GLB（观景台/秋千/看台/天幕/凉棚）：直接实例化并标 keep，跳过 mergeStatic 二次拆分
+  const addAsset = (g, key, { x = 0, y = 0, z = 0, yaw = 0, sx = 1, sy = 1, sz = 1, isolate = [] } = {}) => {
+    const inst = instantiateWorldAsset(key, { isolate });
+    if (!inst) return null;
+    inst.root.userData.keep = true;
+    inst.root.position.set(x, y, z);
+    inst.root.rotation.y = yaw;
+    inst.root.scale.set(sx, sy, sz);
+    g.add(inst.root);
+    return inst;
+  };
+
   const addBox = (g, w, h, d, mat, x, y, z, ry = 0, rx = 0, rz = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
@@ -310,7 +322,34 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     const bulbs = new THREE.Mesh(mergeGeometries(geos, false), mats.bulb);
     bulbs.castShadow = false; g.add(bulbs);
   }
-  function addCanopy(g, x, z, w, d, h, mat, ry = 0, poles = 4) {
+  // 帆布在背光面补一点同色自发光，模拟阳光透过布面的透光感（避免仰视时天幕底面死黑）
+  const glowCloth = (inst, names, intensity = 0.42) => {
+    for (const name of names) {
+      const m = inst?.materials?.[name];
+      if (!m || !m.emissive) continue;
+      m.emissive.copy(m.color);
+      m.emissiveIntensity = intensity;
+      m.needsUpdate = true;
+    }
+  };
+  function addCanopy(g, x, z, w, d, h, mat, ry = 0, poles = 4, tone = 'orange') {
+    // 钢架帆布大天幕（camp_canopy.glb，按占地与檐高缩放；布面色带按营地独立克隆换色）
+    const inst = addAsset(g, 'campCanopy', {
+      x, z, yaw: ry, sx: w / 9.7, sy: (h - 0.1) / 3.34, sz: d / 5.48,
+      isolate: ['ClothCream', 'ClothOrange', 'ClothSand'],
+    });
+    if (inst) {
+      const m = inst.materials;
+      if (tone === 'blue') {
+        m.ClothCream?.color.setHex(0xe9e4d4);
+        m.ClothOrange?.color.setHex(0x3f6fa0);
+        m.ClothSand?.color.setHex(0x9aa2a6);
+      } else if (tone === 'tan') {
+        m.ClothOrange?.color.setHex(0x9c7a4b);
+      }
+      glowCloth(inst, ['ClothCream', 'ClothOrange', 'ClothSand'], 0.42);
+      return inst.root;
+    }
     const cg = new THREE.Group();
     cg.position.set(x, 0, z); cg.rotation.y = ry;
     const px = poles > 4 ? [-w / 2, 0, w / 2] : [-w / 2, w / 2];
@@ -397,11 +436,21 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     g.add(cg);
   }
   function addRamada(g, x, z, w, d, h, ry = 0) {
+    // 木柱格栅凉棚 + 半幅帆布遮阳（camp_ramada.glb，按跨度与檐高缩放）
+    const inst = addAsset(g, 'campRamada', {
+      x, z, yaw: ry, sx: w / 5.5, sy: h / 3.55, sz: d / 3.4,
+      isolate: ['ClothCream', 'ClothSand'],
+    });
+    if (inst) {
+      glowCloth(inst, ['ClothCream', 'ClothSand'], 0.38);
+      return inst.root;
+    }
     const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = ry;
     for (const sx of [-w / 2, 0, w / 2]) for (const sz of [-d / 2, d / 2]) addCyl(cg, 0.07, 0.09, h, mats.darkWood, sx, h / 2, sz, 0, 0, 0, 6);
     for (const sz of [-d / 2, d / 2]) addBox(cg, w + 0.5, 0.13, 0.13, mats.darkWood, 0, h, sz);
     for (let i = -4; i <= 4; i++) addBox(cg, w + 0.7, 0.09, 0.09, mats.wood, 0, h + 0.1, i * (d / 9));
     g.add(cg);
+    return cg;
   }
 
   function addFlag(g, x, y, z, height = 5.4, color = 'orange', size = 1, yaw = 0) {
@@ -428,19 +477,21 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   }
 
   function addBleachers(g) {
-    // 简易木质看台：三层长凳 + 支架
+    // Oldsmobile Hill 看台：三层木座板 + 钢排架 + 侧扶手（bleachers.glb）
+    const inst = addAsset(g, 'bleachers');
+    if (inst) return inst.root;
     const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
     for (let i = 0; i < 3; i++) {
       box(7.2, 0.14, 0.7, mats.wood, 0, 0.45 + i * 0.5, -0.8 + i * 0.7);
       box(7.2, 0.12, 0.5, mats.darkWood, 0, 1.05 + i * 0.5, -0.35 + i * 0.7);
     }
-    for (const sx of [-3.2, 0, 3.2]) {
-      box(0.16, 2.0, 2.2, mats.darkWood, sx, 1.0, 0.05);
-    }
+    for (const sx of [-3.2, 0, 3.2]) box(0.16, 2.0, 2.2, mats.darkWood, sx, 1.0, 0.05);
   }
 
   function addSwingSet(g) {
-    // Glamis 秋千：风化的 A 字支架、锈蚀横梁与两块旧秋千板
+    // Glamis 秋千：钢管 A 字架 + 锈蚀横梁 + 双秋千（swing_set.glb）
+    const inst = addAsset(g, 'swingSet');
+    if (inst) return inst.root;
     const beamY = 3.15;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 5.8, 7), mats.rust);
     beam.rotation.z = Math.PI / 2; beam.position.set(0, beamY, 0); beam.castShadow = true; g.add(beam);
@@ -461,12 +512,16 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   }
 
   function addOverlookDeck(g) {
-    // Osborne 观景台：木平台 + 栏杆 + 解说牌 + 投币望远镜
+    // Osborne 观景台：架空木平台 + 钢索栏杆 + 台阶 + 投币望远镜 + 长凳（overlook_deck.glb）
+    // 解说牌立在台阶左侧地面上，避免旧版牌柱穿过甲板。
+    const sign = makeSign({ title: 'OSBORNE OVERLOOK', subtitle: '奥斯本观景台 · 帝国沙丘', width: 3.2, height: 1.55, postH: 1.7, accent: '#ffcf7a' });
+    sign.position.set(-3.15, 0, 3.35); sign.rotation.y = 0.1; g.add(sign);
+    const inst = addAsset(g, 'overlookDeck');
+    if (inst) return inst.root;
     const box = (w, h, d, mat, x, y, z, rx = 0, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
     const deckY = 1.15;
     box(7.6, 0.18, 4.4, mats.wood, 0, deckY, 0);
     for (const sx of [-3.4, 3.4]) for (const sz of [-1.8, 1.8]) box(0.2, deckY + 0.8, 0.2, mats.darkWood, sx, (deckY - 0.8) / 2, sz);
-    // 后侧与两侧栏杆（前方留空观景）
     for (const sx of [-3.7, 3.7]) {
       box(0.1, 1.05, 0.1, mats.darkWood, sx, deckY + 0.62, -2.05);
       box(0.1, 1.05, 0.1, mats.darkWood, sx, deckY + 0.62, 0.7);
@@ -475,15 +530,10 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     }
     box(7.4, 0.08, 0.08, mats.wood, 0, deckY + 1.1, -2.05);
     box(7.4, 0.08, 0.08, mats.wood, 0, deckY + 0.68, -2.05);
-    // 投币望远镜
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.15, 8), mats.darkSteel);
     post.position.set(2.2, deckY + 0.6, -0.9); g.add(post);
     const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.62, 10), mats.steel);
     scope.rotation.x = -0.9; scope.rotation.z = 0.3; scope.position.set(2.2, deckY + 1.25, -1.12); scope.castShadow = true; g.add(scope);
-    // 解说牌
-    const sign = makeSign({ title: 'OSBORNE OVERLOOK', subtitle: '奥斯本观景台 · 帝国沙丘', width: 3.2, height: 1.55, postH: 1.7, accent: '#ffcf7a' });
-    sign.position.set(-2.0, 0, 0.9); g.add(sign);
-    // 入口台阶
     for (let i = 0; i < 3; i++) box(1.6, 0.16, 0.35, mats.wood, 0, 0.55 - i * 0.3, 2.3 + i * 0.35);
   }
 
@@ -595,10 +645,10 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       base.position.y = 0.25; g.add(base);
       addFlagArc(g, 0, 0, 9, 7, ['orange', 'red', 'yellow', 'blue', 'teal', 'white', 'orange'], 5.4);
       addBleachers(g);
-      addCanopy(g, 0, 0.7, 8.8, 4.8, 3.5, mats.canopyOrange, 0);
-      addStringLights(g, 0, 9.5, 0, 0, 3.55, 0.7, 10);
-      addStringLights(g, -4.4, 3.55, 0.7, -4.2, 2.6, -3.6, 8);
-      addStringLights(g, 4.4, 3.55, 0.7, 4.8, 3.2, 3.4, 8);
+      addCanopy(g, 0, 0.7, 8.8, 4.8, 3.5, mats.canopyOrange, 0, 4, 'orange');
+      addStringLights(g, 0, 9.5, 0, 0, 3.72, 0.7, 10);
+      addStringLights(g, -4.4, 3.42, 0.7, -4.2, 2.6, -3.6, 8);
+      addStringLights(g, 4.4, 3.42, 0.7, 4.8, 3.2, 3.4, 8);
       if (!addProp(g, 'propPicnicTable', -3.4, 3.4, 0.25)) addPicnicTable(g, -3.4, 3.4, 0.25);
       if (!addProp(g, 'propPicnicTable', 3.4, 3.6, -0.3)) addPicnicTable(g, 3.4, 3.6, -0.3);
       addProp(g, 'propCoveredCar', -6.6, 4.8, 0.55);
@@ -674,16 +724,16 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       const swing = new THREE.Group();
       addSwingSet(swing); swing.position.set(11, 0, -4.5); swing.rotation.y = 0.45; g.add(swing);
       // 营地天幕、野餐桌与活动区
-      addCanopy(g, -10.5, 1.8, 9.6, 5.4, 3.4, mats.canopyBlue, 0.08, 6);
+      addCanopy(g, -10.5, 1.8, 9.6, 5.4, 3.4, mats.canopyBlue, 0.08, 6, 'blue');
       if (!addProp(g, 'propPicnicTable', -12.0, 1.4, 0.08)) addPicnicTable(g, -11.8, 1.5, 0.08);
       if (!addProp(g, 'propPicnicTable', -8.4, 2.6, -0.06)) addPicnicTable(g, -9.0, 2.2, -0.06);
       addProp(g, 'propCoveredCar', -7.8, -6.8, 0.9);
       addProp(g, 'propToolChest', 2.6, 3.0, 0.4);
       addProp(g, 'propBarrierA', -2.6, 10.4, 0.15);
       addProp(g, 'propBarrierA', 2.6, 10.4, -0.15);
-      addStringLights(g, -3.4, 3.05, -1.8, -5.4, 3.45, 1.8, 9);
-      addStringLights(g, -5.4, 3.45, 1.8, -14.4, 3.45, 1.8, 10);
-      addStringLights(g, -14.4, 3.45, 1.8, -6.0, 4.6, 12.5, 9);
+      addStringLights(g, -3.4, 3.05, -1.8, -5.75, 3.3, 1.8, 9);
+      addStringLights(g, -5.75, 3.3, 1.8, -14.4, 3.3, 1.8, 10);
+      addStringLights(g, -14.4, 3.3, 1.8, -6.0, 4.6, 12.5, 9);
       addLight(g, -10.5, 3.8, 1.8, 7);
       addLight(g, -1.7, 2.6, 3.0, 3.2);
       addVolleyballNet(g, 8.0, 4.2, 0.55);
@@ -721,18 +771,19 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       const spot = flatAround(c.x, c.z, 18, 55);
       const g = new THREE.Group();
       addOverlookDeck(g);
-      addRamada(g, -1.1, -0.9, 5.4, 3.2, 3.35, 0);
-      addBench(g, -1.7, 0.35, 0);
-      addBench(g, 1.4, -1.35, Math.PI);
-      addTrashCan(g, -3.3, -1.5);
-      addTrafficCone(g, 2.0, 3.8);
-      addFlag(g, -4.8, 0, 2.4, 5.0, 'red', 0.95, 0.2);
-      // 入口石板与矮石堆
-      for (let i = 0; i < 4; i++) addBox(g, 1.5, 0.08, 0.55, mats.weathered, 0.1, 0.04, 3.0 + i * 0.7, 0.04 * (i - 1));
-      addCairn(g, 3.7, 2.4, 1.0);
-      addProp(g, 'propPicnicTable', -2.9, 2.9, 0.35);
-      addProp(g, 'propChairA', -3.2, 0.1, 1.2);
-      addProp(g, 'propChairA', 0.7, -1.9, -1.9);
+      // 凉棚移到观景台左侧地面（旧版凉棚柱穿过甲板、长凳被压在平台下）
+      addRamada(g, -6.7, 0.0, 5.4, 3.2, 3.35, 0.04);
+      addBench(g, 4.9, 2.5, -0.5);
+      addBench(g, -4.9, 2.9, 0.3);
+      addTrashCan(g, -3.5, 3.25);
+      addTrafficCone(g, 1.7, 4.35);
+      addFlag(g, -9.9, 0, 2.5, 5.0, 'red', 0.95, 0.2);
+      // 入口石板（避开新台阶底部）与矮石堆
+      for (let i = 0; i < 4; i++) addBox(g, 1.5, 0.08, 0.55, mats.weathered, 0.1, 0.04, 3.95 + i * 0.7, 0.04 * (i - 1));
+      addCairn(g, 6.0, 1.9, 1.0);
+      if (!addProp(g, 'propPicnicTable', -6.7, 0.05, 0.06)) addPicnicTable(g, -6.7, 0.05, 0.06);
+      addProp(g, 'propChairA', -4.75, 1.45, 1.2);
+      addProp(g, 'propChairA', 4.9, 0.5, -1.9);
       addGroup(g, spot.x, spot.z, -0.5, true);
       noteSpot('osborne', spot.x, spot.z, -0.5);
     }

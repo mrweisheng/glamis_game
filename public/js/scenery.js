@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLACES, placeXZ } from './places.js';
+import { createInstancedAsset, hasWorldAsset } from './world-assets.js';
 
 const hash = (x, z, s) => { const v = Math.sin(x * 127.1 + z * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -52,6 +53,9 @@ export class Scenery {
     };
     const sites = PLACES.filter(p => p.id === 'glamisflats' || p.id === 'osborne');
     let ci = 0;
+    // 旅行房车优先用 camper_trailer.glb 实例化（一次绘制全部营地房车），缺失时回退盒拼房车
+    const useCamper = hasWorldAsset('camperTrailer');
+    const rvItems = [];
     for (const site of sites) {
       const c = placeXZ(site, meta);
       const root = new THREE.Group(); this.group.add(root);
@@ -69,22 +73,49 @@ export class Scenery {
         const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), rx = fz, rz = -fx;
         // two RVs side by side, doors facing the middle of the camp
         for (let j = 0; j < 2; j++) {
-          const rv = new THREE.Group();
-          rv.add(new THREE.Mesh(rvBody, white));
-          const st = new THREE.Mesh(rvStripe, new THREE.MeshStandardMaterial({ color: stripes[(k + j) % stripes.length], roughness: 0.5 }));
-          rv.add(st);
-          for (const wz of [-2.8, 0, 2.8]) { const w = new THREE.Mesh(rvWin, glass); w.position.set(0, 2.55, wz); rv.add(w); }
-          for (const wz of [-3.2, -2.2, 2.6]) for (const wx of [-1.15, 1.15]) { const wh = new THREE.Mesh(rvWheel, tire); wh.position.set(wx, 0.42, wz); rv.add(wh); }
-          const lamp = new THREE.Mesh(lampGeo, lampMat); lamp.position.set(1.3, 2.9, 1.5); rv.add(lamp);
-          rv.traverse(o => { if (o.isMesh) { o.castShadow = !!this.opts.shadows; o.receiveShadow = true; } });
           const off = (j - 0.5) * 7;
-          root.add(place(rv, s.x + rx * off - fx * 3, s.z + rz * off - fz * 3, s.yaw + Math.PI / 2 * (j ? 1 : -1) + Math.PI / 2));
+          const px = s.x + rx * off - fx * 3, pz = s.z + rz * off - fz * 3;
+          const yawRv = s.yaw + Math.PI / 2 * (j ? 1 : -1) + Math.PI / 2;
+          if (useCamper) {
+            const h = t.height(px, pz); t.normal(px, pz, this._n);
+            const q = new THREE.Quaternion().setFromUnitVectors(this._up, this._n)
+              .multiply(new THREE.Quaternion().setFromAxisAngle(this._up, yawRv));
+            const tint = 0.95 + hash(k, j, 5) * 0.1;
+            rvItems.push({
+              matrix: new THREE.Matrix4().compose(new THREE.Vector3(px, h, pz), q, new THREE.Vector3(1, 1, 1)),
+              color: [tint, tint, 0.985],
+            });
+          } else {
+            const rv = new THREE.Group();
+            rv.add(new THREE.Mesh(rvBody, white));
+            const st = new THREE.Mesh(rvStripe, new THREE.MeshStandardMaterial({ color: stripes[(k + j) % stripes.length], roughness: 0.5 }));
+            rv.add(st);
+            for (const wz of [-2.8, 0, 2.8]) { const w = new THREE.Mesh(rvWin, glass); w.position.set(0, 2.55, wz); rv.add(w); }
+            for (const wz of [-3.2, -2.2, 2.6]) for (const wx of [-1.15, 1.15]) { const wh = new THREE.Mesh(rvWheel, tire); wh.position.set(wx, 0.42, wz); rv.add(wh); }
+            const lamp = new THREE.Mesh(lampGeo, lampMat); lamp.position.set(1.3, 2.9, 1.5); rv.add(lamp);
+            rv.traverse(o => { if (o.isMesh) { o.castShadow = !!this.opts.shadows; o.receiveShadow = true; } });
+            root.add(place(rv, px, pz, yawRv));
+          }
         }
-        // shade canopy in front
+        // shade canopy in front: 双坡帆布顶 + 檐边垂布（替换单层平板顶）
         const can = new THREE.Group();
-        const cm = new THREE.MeshStandardMaterial({ color: canopyCols[k % canopyCols.length], roughness: 0.8, side: THREE.DoubleSide });
-        for (const [px, pz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) { const p = new THREE.Mesh(pole, white); p.position.set(px, 0, pz); can.add(p); }
-        const rf = new THREE.Mesh(roof, cm); rf.position.y = 2.6; can.add(rf);
+        const col = canopyCols[k % canopyCols.length];
+        const cm = new THREE.MeshStandardMaterial({ color: col, roughness: 0.86, side: THREE.DoubleSide, emissive: col, emissiveIntensity: 0.28 });
+        for (const [px, pz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) { const p = new THREE.Mesh(pole, white); p.scale.y = 0.94; p.position.set(px, 0, pz); can.add(p); }
+        const slope = 0.30;
+        for (const sz of [-1, 1]) {
+          const panel = new THREE.Mesh(roof, cm);
+          panel.scale.set(1.04, 1, 0.53);
+          panel.position.set(0, 2.70, sz * 0.81);
+          panel.rotation.x = sz * slope;
+          can.add(panel);
+        }
+        const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 3.35, 6), white);
+        ridge.rotation.z = Math.PI / 2; ridge.position.y = 2.96; can.add(ridge);
+        for (const sz of [-1, 1]) {
+          const valance = new THREE.Mesh(new THREE.BoxGeometry(3.36, 0.24, 0.045), cm);
+          valance.position.set(0, 2.33, sz * 1.62); can.add(valance);
+        }
         can.traverse(o => { if (o.isMesh) o.castShadow = !!this.opts.shadows; });
         root.add(place(can, s.x + fx * 4, s.z + fz * 4, s.yaw));
         // a whip flag
@@ -102,6 +133,12 @@ export class Scenery {
       }
       this.mergeStatic(root);
       this.camps.push(camp);
+    }
+    if (rvItems.length) {
+      const trailers = createInstancedAsset('camperTrailer', rvItems, {
+        name: 'camp-camper-trailers', castShadow: !!this.opts.shadows, receiveShadow: true,
+      });
+      if (trailers) this.group.add(trailers);
     }
     this.lampMat = lampMat;
     this.addParked(parkedModel);

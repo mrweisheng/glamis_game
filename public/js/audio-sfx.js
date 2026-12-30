@@ -11,6 +11,21 @@ const LOOP_GAIN = 0.14;
 const MIN_GAP_MS = { 'ui.move': 25, 'ui.step': 25, default: 40 };
 const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
 
+// 各主题站点的过程声底色（variant -> 振荡器/滤波/噪声参数）：
+// 只改波形、基频与噪声频段，保持 100 ms 内起音、时长由现场进度决定，不新增音频资产。
+const LOOP_PROFILES = {
+  M01: { type: 'triangle', f: 74, lp: 520, nf: 1800, nq: 2.2, ng: 0.35, lvl: 1.05 }, // 翻片绞盘与棘轮摩擦
+  M02: { type: 'sawtooth', f: 46, lp: 300, nf: 820, nq: 1.1, ng: 0.62, lvl: 1.18 },   // 泵机低转与水锤
+  M03: { type: 'triangle', f: 55, lp: 380, nf: 1400, nq: 1.8, ng: 0.42, lvl: 1.05 },  // 闸刀与继电器低频
+  M04: { type: 'square', f: 66, lp: 420, nf: 2100, nq: 2.4, ng: 0.45, lvl: 0.95 },    // 锁销与木牌转动
+  M05: { type: 'sawtooth', f: 52, lp: 360, nf: 1150, nq: 0.9, ng: 0.75, lvl: 1.12 },  // 绞盘与风袋布抖
+  M06: { type: 'triangle', f: 82, lp: 480, nf: 2600, nq: 3.0, ng: 0.35, lvl: 0.92 },  // 方位盘黄铜棘轮
+  O02: { type: 'triangle', f: 70, lp: 420, nf: 1900, nq: 2.4, ng: 0.40, lvl: 1.0 },   // 水尺锁扣与标尺
+  O03: { type: 'square', f: 58, lp: 360, nf: 1500, nq: 2.0, ng: 0.45, lvl: 1.0 },     // 配电分段继电器
+  O04: { type: 'triangle', f: 64, lp: 400, nf: 2050, nq: 2.2, ng: 0.40, lvl: 1.0 },   // 翻板铰链
+  default: { type: 'sawtooth', f: 58, lp: 420, nf: 1200, nq: 1.0, ng: 0.50, lvl: 1.0 },
+};
+
 export const SFX_NAMES = Object.freeze([
   'drive.shift', 'drive.reject',
   'parking.press', 'parking.loop', 'parking.done',
@@ -64,7 +79,7 @@ export class SfxBus {
     this.paused = next;
     if (!this.ctx) return;
     for (const loop of this.loops.values()) {
-      loop.g.gain.setTargetAtTime(next ? 0 : LOOP_GAIN, this.ctx.currentTime, 0.05);
+      loop.g.gain.setTargetAtTime(next ? 0 : loop.gain, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -94,22 +109,24 @@ export class SfxBus {
     n.start(t, Math.random()); n.stop(t + dur + 0.02);
   }
 
-  // 关键动作过程声：低频机械运转，取消或完成时用 stop() 收掉。
-  _loop(name) {
+  // 关键动作过程声：按站点 variant 选音色（低频机械运转），取消或完成时用 stop() 收掉。
+  _loop(name, opts = {}) {
     if (this.loops.has(name)) return;
+    const p = LOOP_PROFILES[opts.variant] || LOOP_PROFILES.default;
     const ctx = this.ctx, t = ctx.currentTime;
     const g = ctx.createGain(); g.gain.value = 0;
-    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 58;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    const osc = ctx.createOscillator(); osc.type = p.type; osc.frequency.value = p.f;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = p.lp;
     const n = ctx.createBufferSource(); n.buffer = this.noiseBuf; n.loop = true;
-    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1200; nf.Q.value = 1;
-    const ng = ctx.createGain(); ng.gain.value = 0.5;
+    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = p.nf; nf.Q.value = p.nq;
+    const ng = ctx.createGain(); ng.gain.value = p.ng;
     osc.connect(lp); lp.connect(g);
     n.connect(nf); nf.connect(ng); ng.connect(g);
     g.connect(this.out);
     osc.start(t); n.start(t, Math.random());
-    g.gain.setTargetAtTime(this.paused ? 0 : LOOP_GAIN, t, 0.03);
-    this.loops.set(name, { g, nodes: [osc, n] });
+    const gain = LOOP_GAIN * p.lvl;
+    g.gain.setTargetAtTime(this.paused ? 0 : gain, t, 0.03);
+    this.loops.set(name, { g, gain, nodes: [osc, n], variant: opts.variant || 'default' });
   }
 
   stop(name) {
@@ -133,7 +150,7 @@ export class SfxBus {
     const gap = MIN_GAP_MS[name] ?? MIN_GAP_MS.default;
     if (now - (this.last.get(name) ?? -Infinity) < gap) return false;
     this.last.set(name, now);
-    if (name === 'parking.loop') { this._loop(name); return true; }
+    if (name === 'parking.loop') { this._loop(name, opts); return true; }
     const make = SOUNDS[name];
     if (make) make(this, opts);
     return true;
@@ -176,11 +193,91 @@ const SOUNDS = {
     bus._tone({ f: 660, dur: 0.09, gain: 0.14 });
     bus._tone({ f: 880, dur: 0.14, gain: 0.12, delay: 0.09 });
   },
-  // 任务当场结算：短促确认；北杆额外带通电低频尾音（同一事件只播这一组）
+  // 任务当场结算：按任务 id 给一组有辨识度的短结果音（同一事件只播这一组，不叠停车成功声）。
   'mission.complete': (bus, o) => {
-    bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.2 });
-    bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.18, delay: 0.09 });
-    if (o.variant === 'northPole') bus._tone({ type: 'triangle', f: 60, f2: 45, dur: 0.5, gain: 0.2, delay: 0.05 });
+    const v = o.variant;
+    if (v === 'M01') {
+      // 计程棚翻片撞限位：木/金属“咔哒”+ 确认音
+      bus._noise({ f: 2200, q: 2.2, dur: 0.05, gain: 0.26 });
+      bus._tone({ type: 'triangle', f: 196, f2: 132, dur: 0.14, gain: 0.22 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.16, delay: 0.09 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.15, delay: 0.18 });
+    } else if (v === 'M02') {
+      // 泵站压力回稳：低频泄压 + 水汽尾音
+      bus._tone({ type: 'triangle', f: 82, f2: 52, dur: 0.42, gain: 0.22 });
+      bus._noise({ f: 1500, q: 0.8, dur: 0.46, gain: 0.14, attack: 0.04 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.12, gain: 0.16, delay: 0.22 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.18, gain: 0.14, delay: 0.32 });
+    } else if (v === 'M03' || v === 'northPole') {
+      // 北杆通电：继电器合闸 + 低频尾音
+      bus._noise({ f: 1000, q: 1.6, dur: 0.06, gain: 0.18 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.2 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.18, delay: 0.09 });
+      bus._tone({ type: 'triangle', f: 60, f2: 45, dur: 0.5, gain: 0.2, delay: 0.05 });
+    } else if (v === 'M04') {
+      // 路牌锁销落位 + 确认
+      bus._noise({ f: 1000, q: 1.6, dur: 0.06, gain: 0.28 });
+      bus._tone({ type: 'square', f: 150, f2: 90, dur: 0.1, gain: 0.16 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.16, delay: 0.1 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.14, delay: 0.2 });
+    } else if (v === 'M05') {
+      // 风袋升满：布面鼓风 + 锁扣
+      bus._noise({ f: 700, q: 0.6, dur: 0.34, gain: 0.18, attack: 0.05 });
+      bus._noise({ f: 2400, q: 2.0, dur: 0.05, gain: 0.16, delay: 0.03 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.12, gain: 0.15, delay: 0.14 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.18, gain: 0.13, delay: 0.24 });
+    } else if (v === 'M06') {
+      // 方位盘黄铜刻度：清脆双音 + 棘轮细响
+      bus._noise({ f: 2800, q: 3, dur: 0.04, gain: 0.12 });
+      bus._tone({ f: 784, dur: 0.09, gain: 0.18 });
+      bus._tone({ f: 1175, dur: 0.15, gain: 0.16, delay: 0.08 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.12, gain: 0.12, delay: 0.17 });
+    } else if (v === 'O01') {
+      // 登记点：笔尖划纸 + 轻确认
+      bus._noise({ f: 3600, q: 2.0, dur: 0.17, gain: 0.12, attack: 0.02 });
+      bus._tone({ f: 523, dur: 0.12, gain: 0.16, delay: 0.07 });
+      bus._tone({ f: 784, dur: 0.16, gain: 0.14, delay: 0.17 });
+    } else if (v === 'O02') {
+      // 水尺锁扣 + 短促水声
+      bus._noise({ f: 1200, q: 2.4, dur: 0.05, gain: 0.24 });
+      bus._tone({ f: 900, f2: 520, dur: 0.2, gain: 0.12, delay: 0.04 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.12, gain: 0.14, delay: 0.14 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.12, delay: 0.23 });
+    } else if (v === 'O03') {
+      // 道班房配电分段接通：三下继电器 + 确认
+      [0, 0.09, 0.18].forEach((d, i) => {
+        bus._noise({ f: 1600 + i * 500, q: 2.4, dur: 0.035, gain: 0.2, delay: d });
+        bus._tone({ type: 'square', f: 180 + i * 40, dur: 0.04, gain: 0.1, delay: d });
+      });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.16, gain: 0.16, delay: 0.26 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.22, gain: 0.14, delay: 0.34 });
+    } else if (v === 'O04') {
+      // 翻板信息牌：板面碰挡 + 确认
+      bus._noise({ f: 1400, q: 1.8, dur: 0.06, gain: 0.26 });
+      bus._tone({ type: 'triangle', f: 170, f2: 110, dur: 0.12, gain: 0.18 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.15, delay: 0.09 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.13, delay: 0.18 });
+    } else if (v === 'O05') {
+      // 自然点双石：低沉石音 + 克制确认
+      bus._tone({ type: 'triangle', f: 98, f2: 70, dur: 0.18, gain: 0.2 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.14, gain: 0.14, delay: 0.07 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.2, gain: 0.12, delay: 0.17 });
+    } else if (v === 'O06') {
+      // 缺口箭头板：薄板弹响 + 确认
+      bus._noise({ f: 2000, q: 2.2, dur: 0.05, gain: 0.24 });
+      bus._tone({ type: 'square', f: 240, f2: 150, dur: 0.08, gain: 0.14 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.15, delay: 0.09 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.15, gain: 0.13, delay: 0.18 });
+    } else if (v === 'O07') {
+      // 回望旧木框：温厚木音
+      bus._tone({ type: 'triangle', f: 147, f2: 98, dur: 0.2, gain: 0.18 });
+      bus._tone({ type: 'triangle', f: 392, dur: 0.14, gain: 0.13, delay: 0.11 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.2, gain: 0.11, delay: 0.21 });
+    } else {
+      // 未单独定制的站点：稳定通用确认音
+      bus._tone({ type: 'triangle', f: 392, dur: 0.1, gain: 0.2 });
+      bus._tone({ type: 'triangle', f: 587, dur: 0.16, gain: 0.18, delay: 0.09 });
+    }
   },
   // 解锁横幅：一次性、克制，不用胜利音乐
   'unlock': (bus) => {

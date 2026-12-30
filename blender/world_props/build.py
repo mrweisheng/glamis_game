@@ -45,6 +45,9 @@ ASSET_MODULES = [
     ('twin_rock', 'twin_rock'),
     ('gap_paddle', 'gap_paddle'),
     ('lookback_frame', 'lookback_frame'),
+    ('overlook_deck', 'overlook_deck'),
+    ('camper_trailer', 'camper_trailer'),
+    ('camp_structures', 'camp_structures'),
 ]
 
 
