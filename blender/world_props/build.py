@@ -48,6 +48,9 @@ ASSET_MODULES = [
     ('overlook_deck', 'overlook_deck'),
     ('camper_trailer', 'camper_trailer'),
     ('camp_structures', 'camp_structures'),
+    ('trail_sign', 'trail_sign'),
+    ('spawn_signpost', 'spawn_signpost'),
+    ('utility_pole', 'utility_pole'),
 ]
 
 

@@ -119,6 +119,10 @@ export const CONTRACT = {
   camp_canopy: { movable: [], dynamic: [], anchors: ['Label'] },
   camp_ramada: { movable: [], dynamic: [], anchors: ['Label'] },
   camper_trailer: { movable: [], dynamic: [], anchors: [] },
+  // ---- 路牌、出生点方向路标与旧路基电线杆（画布牌面材质按实例隔离贴图）----
+  trail_sign: { movable: [], dynamic: [], anchors: ['Label'] },
+  spawn_signpost: { movable: [], dynamic: [], anchors: ['Label'] },
+  utility_pole: { movable: [], dynamic: [], anchors: ['Top', 'WireL', 'WireR'] },
 };
 
 const MAX_BYTES = 3.5 * 1024 * 1024;

@@ -2840,6 +2840,69 @@
         ]
       }
     },
+    "spawn_signpost": {
+      "file": "assets/world/spawn_signpost.glb",
+      "bytes": 260400,
+      "tris": 5516,
+      "meta": {
+        "theme": "trail-sign",
+        "role": "landmark",
+        "archetype": "spawn-signpost",
+        "movable": [],
+        "budgetTris": 6000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "SpawnSignpost_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "Orange",
+        "Rock",
+        "RockDark",
+        "RustDark",
+        "SignFaceA",
+        "SignFaceB",
+        "SignFaceC",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [
+        "SignFaceA",
+        "SignFaceB",
+        "SignFaceC"
+      ],
+      "anchors": {
+        "Label": [
+          0.0,
+          3.95,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.208,
+          -0.17,
+          -0.534
+        ],
+        "max": [
+          1.408,
+          3.7,
+          0.524
+        ],
+        "size": [
+          2.615,
+          3.87,
+          1.059
+        ]
+      }
+    },
     "swing_set": {
       "file": "assets/world/swing_set.glb",
       "bytes": 446248,
@@ -2887,6 +2950,65 @@
           5.9,
           3.447,
           2.778
+        ]
+      }
+    },
+    "trail_sign": {
+      "file": "assets/world/trail_sign.glb",
+      "bytes": 435772,
+      "tris": 11172,
+      "meta": {
+        "theme": "trail-sign",
+        "role": "landmark",
+        "archetype": "trail-signboard",
+        "movable": [],
+        "budgetTris": 13000
+      },
+      "nodes": [
+        "Anchor_Label",
+        "TrailSign_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Concrete",
+        "ConcreteDark",
+        "Cream",
+        "Iron",
+        "Orange",
+        "Rock",
+        "RockDark",
+        "RustDark",
+        "SignFace",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [
+        "SignFace"
+      ],
+      "anchors": {
+        "Label": [
+          0.0,
+          4.35,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -2.504,
+          -0.25,
+          -1.39
+        ],
+        "max": [
+          2.463,
+          4.01,
+          0.75
+        ],
+        "size": [
+          4.967,
+          4.26,
+          2.14
         ]
       }
     },
@@ -2941,6 +3063,74 @@
           4.98,
           2.445,
           3.666
+        ]
+      }
+    },
+    "utility_pole": {
+      "file": "assets/world/utility_pole.glb",
+      "bytes": 310664,
+      "tris": 7588,
+      "meta": {
+        "theme": "trail",
+        "role": "landmark",
+        "archetype": "old-utility-pole",
+        "movable": [],
+        "budgetTris": 9000
+      },
+      "nodes": [
+        "Anchor_Top",
+        "Anchor_WireL",
+        "Anchor_WireR",
+        "UtilityPole_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Ceramic",
+        "Concrete",
+        "ConcreteDark",
+        "Iron",
+        "Rock",
+        "RockDark",
+        "Rubber",
+        "RustDark",
+        "Steel",
+        "SteelDark",
+        "Timber",
+        "TimberDark"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {
+        "Top": [
+          0.0,
+          8.42,
+          0.0
+        ],
+        "WireL": [
+          -1.12,
+          7.9,
+          0.0
+        ],
+        "WireR": [
+          1.12,
+          7.9,
+          0.0
+        ]
+      },
+      "bounds": {
+        "min": [
+          -1.31,
+          -0.2,
+          -0.611
+        ],
+        "max": [
+          1.31,
+          8.48,
+          0.65
+        ],
+        "size": [
+          2.62,
+          8.68,
+          1.261
         ]
       }
     },

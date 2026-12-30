@@ -88,6 +88,7 @@ test('世界资产：GLB 路径清单与 manifest 一一对应，营地地标结
   for (const [key, stem] of Object.entries({
     overlookDeck: 'overlook_deck', swingSet: 'swing_set', bleachers: 'bleachers',
     campCanopy: 'camp_canopy', campRamada: 'camp_ramada', camperTrailer: 'camper_trailer',
+    trailSign: 'trail_sign', spawnSignpost: 'spawn_signpost', utilityPole: 'utility_pole',
   })) {
     assert.ok(WORLD_ASSET_FILES[key]?.endsWith(`${stem}.glb`), `缺少营地地标资产登记 ${key}`);
     assert.ok(manifest.assets[stem], `${stem} 未构建进 manifest`);

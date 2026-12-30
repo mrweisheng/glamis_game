@@ -30,6 +30,10 @@ export const WORLD_ASSET_FILES = {
   campCanopy: 'assets/world/camp_canopy.glb',
   campRamada: 'assets/world/camp_ramada.glb',
   camperTrailer: 'assets/world/camper_trailer.glb',
+  // 路牌、出生点方向路标与旧路基电线杆
+  trailSign: 'assets/world/trail_sign.glb',
+  spawnSignpost: 'assets/world/spawn_signpost.glb',
+  utilityPole: 'assets/world/utility_pole.glb',
   // 第三方 CC0 扫描资产（Poly Haven；来源/许可见 assets/third_party/sources.json 与 manifest thirdParty）
   natureRockA: 'assets/world/nature_rock_a.glb',
   natureRockB: 'assets/world/nature_rock_b.glb',

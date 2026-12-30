@@ -8,7 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLACES, placeXZ } from './places.js';
 import { MISSION_DATA } from './mission-data.js';
 import { SURFACE_ZONES, createWorldSurfaceMap } from './world-zones.js';
-import { instantiateWorldAsset, applyCanvasMap, hasWorldAsset } from './world-assets.js';
+import { instantiateWorldAsset, applyCanvasMap, hasWorldAsset, createInstancedAsset } from './world-assets.js';
 import { createNatureScatter } from './nature-scatter.js';
 
 const FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
@@ -87,6 +87,14 @@ function makeBoardTexture(text, accent = '#ffcf7a', bg = null, ink = '#f4dfb4') 
 }
 
 function makeSign({ title, subtitle = '', width = 4.0, height = 2.0, postH = 2.1, accent = '#ffcf7a', twoPosts = true }) {
+  // 优先使用 trail_sign.glb（双木柱钢框路牌，按牌宽等比缩放；SignFace 贴各自标题画布）
+  const inst = instantiateWorldAsset('trailSign', { isolate: ['SignFace'] });
+  if (inst) {
+    inst.root.userData.keep = true;
+    inst.root.scale.setScalar(width / 4.4);
+    applyCanvasMap(inst.materials.SignFace, makeSignTexture(title, subtitle, accent), { roughness: 0.82, metalness: 0.04 });
+    return inst.root;
+  }
   const g = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0x5b4732, roughness: 0.92, metalness: 0.02 });
   const back = new THREE.MeshStandardMaterial({ color: 0x2d2319, roughness: 0.95 });
@@ -456,14 +464,18 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   function addFlag(g, x, y, z, height = 5.4, color = 'orange', size = 1, yaw = 0) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, height, 6), mats.darkSteel);
     pole.position.set(x, y + height / 2, z); pole.castShadow = true; g.add(pole);
-    const geo = new THREE.PlaneGeometry(1.1 * size, 0.62 * size);
-    geo.translate(0.55 * size, 0, 0);
+    const w = 1.1 * size;
+    const geo = new THREE.PlaneGeometry(w, 0.62 * size, 8, 2);
+    geo.translate(w / 2, 0, 0);
     const flag = new THREE.Mesh(geo, mats.flags[color] || mats.flags.orange);
     flag.position.set(x, y + height - 0.4 * size, z);
     flag.rotation.y = yaw;
-    flag.userData.ph = flags.length * 1.7;
-    flag.userData.base = yaw;
-    flag.userData.amp = 0.28;
+    // 旗面保持独立网格（不并进 mergeStatic），逐帧做布面波动并绕旗杆轻摆
+    flag.userData = {
+      ph: flags.length * 1.7, base: yaw, amp: 0.28,
+      keep: true, waveW: w, waveK: 1,
+      basePos: geo.attributes.position.array.slice(),
+    };
     g.add(flag); flags.push(flag);
     return flag;
   }
@@ -618,13 +630,24 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       const distText = dist >= 1000 ? `${(dist / 1000).toFixed(1)} 公里` : `${Math.round(dist)} 米`;
       return [`${name} · ${distText} ${arrow}`, 2.72 - i * 0.56, accent];
     });
-    for (const [label, y, accent] of each) {
-      const mat = new THREE.MeshStandardMaterial({ map: makeBoardTexture(label, accent), roughness: 0.85 });
-      const board = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.45, 0.06), [mats.wood, mats.wood, mats.wood, mats.wood, mat, mats.wood]);
-      board.position.set(0.1, y, 0); board.rotation.y = (y > 2.3 ? 0.08 : y > 1.9 ? -0.06 : 0.04); board.castShadow = true; g.add(board);
+    // 优先使用 spawn_signpost.glb（木柱 + 三块钢架牌板，SignFaceA/B/C 分别贴方向画布）
+    const postInst = instantiateWorldAsset('spawnSignpost', { isolate: ['SignFaceA', 'SignFaceB', 'SignFaceC'] });
+    if (postInst) {
+      postInst.root.userData.keep = true;
+      ['SignFaceA', 'SignFaceB', 'SignFaceC'].forEach((name, i) => {
+        const [label, , accent] = each[i];
+        applyCanvasMap(postInst.materials[name], makeBoardTexture(label, accent), { roughness: 0.85 });
+      });
+      g.add(postInst.root);
+    } else {
+      for (const [label, y, accent] of each) {
+        const mat = new THREE.MeshStandardMaterial({ map: makeBoardTexture(label, accent), roughness: 0.85 });
+        const board = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.45, 0.06), [mats.wood, mats.wood, mats.wood, mats.wood, mat, mats.wood]);
+        board.position.set(0.1, y, 0); board.rotation.y = (y > 2.3 ? 0.08 : y > 1.9 ? -0.06 : 0.04); board.castShadow = true; g.add(board);
+      }
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 7), mats.wood);
+      post.position.y = 1.65; post.castShadow = true; g.add(post);
     }
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 7), mats.wood);
-    post.position.y = 1.65; post.castShadow = true; g.add(post);
     // 牌面 +Z 朝向车辆出生位置
     addGroup(g, sx, sz, signYaw);
   }
@@ -638,9 +661,15 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       // 高旗杆 + 大旗
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 11.5, 8), mats.steel);
       pole.position.y = 5.75; pole.castShadow = true; g.add(pole);
-      const flagGeo = new THREE.PlaneGeometry(2.6, 1.35); flagGeo.translate(1.3, 0, 0);
+      const bigW = 2.6;
+      const flagGeo = new THREE.PlaneGeometry(bigW, 1.35, 8, 2); flagGeo.translate(bigW / 2, 0, 0);
       const big = new THREE.Mesh(flagGeo, mats.flags.orange);
-      big.position.set(0, 10.4, 0); big.userData = { ph: 0.3, base: 0.4, amp: 0.35 }; g.add(big); flags.push(big);
+      big.position.set(0, 10.4, 0);
+      big.userData = {
+        ph: 0.3, base: 0.4, amp: 0.35, keep: true, waveW: bigW, waveK: 0.85,
+        basePos: flagGeo.attributes.position.array.slice(),
+      };
+      g.add(big); flags.push(big);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.5, 10), mats.concrete);
       base.position.y = 0.25; g.add(base);
       addFlagArc(g, 0, 0, 9, 7, ['orange', 'red', 'yellow', 'blue', 'teal', 'white', 'orange'], 5.4);
@@ -808,7 +837,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     const zone = SURFACE_ZONES.find((z) => z.id === 'roadbed-main');
     if (zone?.points?.length >= 2) {
       const g = new THREE.Group();
-      const tops = [];
+      const ends = [];   // 每根杆两根电线的端点 {l, r}
       const pts = [];
       for (let i = 1; i < zone.points.length; i++) {
         const a = zone.points[i - 1], b = zone.points[i];
@@ -819,32 +848,54 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
           pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / len, tz: (b.z - a.z) / len });
         }
       }
+      const usePole = hasWorldAsset('utilityPole');
+      const items = [];
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i];
         const nx = p.tz, nz = -p.tx;
         const x = p.x + nx * 11, z = p.z + nz * 11;
         const y = terrainData.height(x, z);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 8.2, 7), mats.wood);
-        pole.position.set(x, y + 4.0, z); pole.rotation.z = (i % 3 - 1) * 0.025; pole.castShadow = true; g.add(pole);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.14), mats.darkWood);
-        arm.position.set(x, y + 7.55, z); arm.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI / 2; g.add(arm);
-        const arm2 = arm.clone(); arm2.position.y = y + 6.95; g.add(arm2);
-        tops.push(new THREE.Vector3(x, y + 7.62, z));
+        if (usePole) {
+          // utility_pole.glb：横担沿本地 X，法线朝路段外侧，带轻微随机倾斜
+          const yaw = Math.atan2(p.tx, p.tz);
+          const lean = (i % 3 - 1) * 0.025;
+          const q = new THREE.Quaternion().setFromAxisAngle(UP, yaw)
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), lean));
+          const pos = new THREE.Vector3(x, y, z);
+          items.push(new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1)));
+          ends.push({
+            l: new THREE.Vector3(-1.12, 7.90, 0).applyQuaternion(q).add(pos),
+            r: new THREE.Vector3(1.12, 7.90, 0).applyQuaternion(q).add(pos),
+          });
+        } else {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 8.2, 7), mats.wood);
+          pole.position.set(x, y + 4.0, z); pole.rotation.z = (i % 3 - 1) * 0.025; pole.castShadow = true; g.add(pole);
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.14), mats.darkWood);
+          arm.position.set(x, y + 7.55, z); arm.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI / 2; g.add(arm);
+          const arm2 = arm.clone(); arm2.position.y = y + 6.95; g.add(arm2);
+          ends.push({
+            l: new THREE.Vector3(x - 0.9, y + 7.62, z),
+            r: new THREE.Vector3(x + 0.9, y + 7.62, z),
+          });
+        }
       }
-      for (let i = 1; i < tops.length; i++) {
-        const a = tops[i - 1], b = tops[i];
+      if (items.length) {
+        const poleGroup = createInstancedAsset('utilityPole', items, { name: 'old-utility-poles', castShadow: true, receiveShadow: true });
+        if (poleGroup) root.add(poleGroup);
+      }
+      const wireMat = new THREE.LineBasicMaterial({ color: 0x2a2520, transparent: true, opacity: 0.75 });
+      for (let i = 1; i < ends.length; i++) {
+        const a = ends[i - 1], b = ends[i];
         const seg = 14;
-        for (let w = 0; w < 2; w++) {
-          const off = w === 0 ? -0.9 : 0.9;
+        for (const key of ['l', 'r']) {
+          const A = a[key], B = b[key];
           const arr = [];
           for (let k = 0; k <= seg; k++) {
             const t = k / seg;
             const sag = Math.sin(t * Math.PI) * 1.15;
-            arr.push(new THREE.Vector3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - sag, a.z + (b.z - a.z) * t));
+            arr.push(new THREE.Vector3(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t - sag, A.z + (B.z - A.z) * t));
           }
-          const geo = new THREE.BufferGeometry().setFromPoints(arr);
-          const wire = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x2a2520, transparent: true, opacity: 0.75 }));
-          g.add(wire);
+          g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(arr), wireMat));
         }
       }
       mergeStatic(g);
@@ -1061,6 +1112,20 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       const u = f.userData;
       f.rotation.y = u.base + Math.sin(time * 3.0 + u.ph) * u.amp;
       f.rotation.z = Math.sin(time * 1.7 + u.ph * 1.3) * 0.055;
+      if (u.basePos) {
+        // 旗面布波：越靠自由端摆幅越大（旗杆侧 x=0 固定）
+        const pos = f.geometry.attributes.position;
+        const arr = pos.array, base = u.basePos;
+        const w = u.waveW || 1, k = u.waveK ?? 1;
+        for (let i = 0; i < arr.length; i += 3) {
+          const px = base[i], py = base[i + 1];
+          const r = Math.max(0, Math.min(1, px / w));
+          arr[i + 2] = (Math.sin(px * 4.6 - time * 6.2 + u.ph) * 0.16 + Math.sin(py * 4.0 + time * 2.6 + u.ph) * 0.04)
+            * r * (w / 1.1) * k;
+        }
+        pos.needsUpdate = true;
+        f.geometry.computeVertexNormals();
+      }
     }
     for (const b of birds) {
       const a = time * b.speed + b.phase;

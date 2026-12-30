@@ -47,9 +47,9 @@ export function createNatureScatter({ root, terrainData, spawn }) {
     const t = 1 + (rnd() - 0.5) * spread;
     const w = (rnd() - 0.5) * spread * 0.5;
     return [
-      Math.max(0.05, Math.min(1.4, base[0] * t + w)),
-      Math.max(0.05, Math.min(1.4, base[1] * t)),
-      Math.max(0.05, Math.min(1.4, base[2] * t - w)),
+      Math.max(0.05, Math.min(2.0, base[0] * t + w)),
+      Math.max(0.05, Math.min(2.0, base[1] * t)),
+      Math.max(0.05, Math.min(2.0, base[2] * t - w)),
     ];
   };
 
@@ -84,7 +84,7 @@ export function createNatureScatter({ root, terrainData, spawn }) {
       tmpS.set(s, s * (0.86 + rand() * 0.32), s),
     );
     // 游戏 ACES 曝光下扫描植被偏暗，逐实例颜色把叶片/枝干整体提亮（dry 枝干略低）
-    const base = key === 'natureBushDryA' ? [1.32, 1.26, 1.1] : [1.46, 1.4, 1.18];
+    const base = key === 'natureBushDryA' ? [1.52, 1.44, 1.22] : [1.74, 1.62, 1.34];
     bushItems.push({ key, matrix: tmpM.clone(), color: tint(rand, base, 0.2) });
     return true;
   };
