@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "note": "第三方 CC0 资产源清单。运行 node tools/fetch-cc0-assets.mjs 下载原始 glTF 到 out-assets/raw/，再运行 Blender 处理脚本 blender/third_party/process.py 输出 assets/world/<key>.glb 并更新 manifest。",
+  "sources": [
+    { "key": "nature_rock_a", "provider": "polyhaven", "id": "namaqualand_boulder_02", "theme": "nature-rock", "role": "scatter", "archetype": "boulder", "normalize": "max", "targetSize": 1.0, "budgetTris": 1600, "textureSize": 512 },
+    { "key": "nature_rock_b", "provider": "polyhaven", "id": "namaqualand_boulder_03", "theme": "nature-rock", "role": "scatter", "archetype": "boulder", "normalize": "max", "targetSize": 1.0, "budgetTris": 1600, "textureSize": 512 },
+    { "key": "nature_rock_c", "provider": "polyhaven", "id": "namaqualand_boulder_04", "theme": "nature-rock", "role": "scatter", "archetype": "boulder", "normalize": "max", "targetSize": 1.0, "budgetTris": 1500, "textureSize": 512 },
+    { "key": "nature_rock_d", "provider": "polyhaven", "id": "rock_09", "theme": "nature-rock", "role": "scatter", "archetype": "boulder", "normalize": "max", "targetSize": 1.0, "budgetTris": 1200, "textureSize": 512 },
+    { "key": "nature_rock_small_a", "provider": "polyhaven", "id": "moon_rock_01", "theme": "nature-rock", "role": "scatter", "archetype": "pebble", "normalize": "max", "targetSize": 1.0, "budgetTris": 800, "textureSize": 512 },
+    { "key": "nature_rock_cluster_a", "provider": "polyhaven", "id": "namaqualand_stones_01", "theme": "nature-rock", "role": "scatter", "archetype": "rock-cluster", "normalize": "max", "targetSize": 1.0, "budgetTris": 1600, "textureSize": 512 },
+    { "key": "nature_bush_a", "provider": "polyhaven", "id": "shrub_03", "theme": "nature-plant", "role": "scatter", "archetype": "shrub", "normalize": "height", "targetSize": 1.0, "budgetTris": 800, "textureSize": 512 },
+    { "key": "nature_bush_b", "provider": "polyhaven", "id": "wild_rooibos_bush", "theme": "nature-plant", "role": "scatter", "archetype": "shrub", "normalize": "height", "targetSize": 1.0, "budgetTris": 1000, "textureSize": 512 },
+    { "key": "nature_bush_dry_a", "provider": "polyhaven", "id": "dry_branches_medium_01", "theme": "nature-plant", "role": "scatter", "archetype": "dry-branches", "normalize": "height", "targetSize": 1.0, "budgetTris": 800, "textureSize": 512 },
+    { "key": "nature_bush_flower_a", "provider": "polyhaven", "id": "flower_empodium", "theme": "nature-plant", "role": "scatter", "archetype": "flower", "normalize": "height", "targetSize": 1.0, "budgetTris": 450, "textureSize": 512 },
+    { "key": "nature_tree_quiver_a", "provider": "polyhaven", "id": "quiver_tree_02", "theme": "nature-tree", "role": "scatter", "archetype": "quiver-tree", "normalize": "height", "targetSize": 1.0, "budgetTris": 2600, "textureSize": 512 },
+    { "key": "nature_tree_dead_a", "provider": "polyhaven", "id": "dead_quiver_trunk", "theme": "nature-tree", "role": "scatter", "archetype": "dead-trunk", "normalize": "height", "targetSize": 1.0, "budgetTris": 1400, "textureSize": 512 },
+
+    { "key": "prop_barrel_a", "provider": "polyhaven", "id": "Barrel_01", "theme": "prop-camp", "role": "prop", "archetype": "barrel", "normalize": "max", "targetSize": 0.9, "budgetTris": 1200, "textureSize": 512 },
+    { "key": "prop_barrel_b", "provider": "polyhaven", "id": "barrel_03", "theme": "prop-camp", "role": "prop", "archetype": "barrel", "normalize": "max", "targetSize": 0.93, "budgetTris": 900, "textureSize": 512 },
+    { "key": "prop_tyre_a", "provider": "polyhaven", "id": "old_tyre", "theme": "prop-camp", "role": "prop", "archetype": "tyre", "normalize": "max", "targetSize": 0.75, "budgetTris": 1400, "textureSize": 512 },
+    { "key": "prop_crate_a", "provider": "polyhaven", "id": "wooden_crate_01", "theme": "prop-camp", "role": "prop", "archetype": "crate", "normalize": "max", "targetSize": 0.83, "budgetTris": 1200, "textureSize": 512 },
+    { "key": "prop_barrier_a", "provider": "polyhaven", "id": "concrete_road_barrier", "theme": "prop-road", "role": "prop", "archetype": "road-barrier", "normalize": "max", "targetSize": 1.6, "budgetTris": 1200, "textureSize": 512 },
+    { "key": "prop_picnic_table", "provider": "polyhaven", "id": "wooden_picnic_table", "theme": "prop-camp", "role": "prop", "archetype": "picnic-table", "normalize": "max", "targetSize": 3.0, "budgetTris": 2000, "textureSize": 512 },
+    { "key": "prop_fire_pit", "provider": "polyhaven", "id": "stone_fire_pit", "theme": "prop-camp", "role": "prop", "archetype": "fire-pit", "normalize": "max", "targetSize": 1.45, "budgetTris": 1400, "textureSize": 512 },
+    { "key": "prop_covered_car", "provider": "polyhaven", "id": "covered_car", "theme": "prop-camp", "role": "prop", "archetype": "covered-car", "normalize": "max", "targetSize": 4.4, "budgetTris": 3200, "textureSize": 512 },
+    { "key": "prop_utility_box", "provider": "polyhaven", "id": "utility_box_01", "theme": "prop-road", "role": "prop", "archetype": "utility-box", "normalize": "max", "targetSize": 1.12, "budgetTris": 1200, "textureSize": 512 },
+    { "key": "prop_tool_chest", "provider": "polyhaven", "id": "metal_tool_chest", "theme": "prop-camp", "role": "prop", "archetype": "tool-chest", "normalize": "max", "targetSize": 0.69, "budgetTris": 1800, "textureSize": 512 },
+    { "key": "prop_street_lamp", "provider": "polyhaven", "id": "street_lamp_02", "theme": "prop-road", "role": "prop", "archetype": "street-lamp", "normalize": "max", "targetSize": 1.7, "budgetTris": 1400, "textureSize": 512 },
+    { "key": "prop_chair_a", "provider": "polyhaven", "id": "plastic_monobloc_chair_01", "theme": "prop-camp", "role": "prop", "archetype": "chair", "normalize": "max", "targetSize": 0.88, "budgetTris": 900, "textureSize": 512 }
+  ]
+}

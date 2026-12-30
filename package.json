@@ -12,7 +12,8 @@
     "scan": "node tools/landing-scan.mjs",
     "perf": "node tools/perf-route.mjs",
     "journey": "node tools/e2e-journey.mjs",
-    "assets:check": "node tools/world-assets-check.mjs"
+    "assets:check": "node tools/world-assets-check.mjs",
+    "assets:fetch": "node tools/fetch-cc0-assets.mjs"
   },
   "keywords": [],
   "author": "",

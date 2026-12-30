@@ -8,7 +8,7 @@ import { validateWorldAssets, CONTRACT, MANIFEST_PATH } from '../tools/world-ass
 test('世界资产：全部 GLB 与 manifest 通过契约检查', () => {
   const res = validateWorldAssets();
   assert.equal(res.ok, true, res.errors.join('\n'));
-  assert.ok(res.rows.length >= 20, '世界资产数量不足');
+  assert.ok(res.rows.length >= 40, '世界资产数量不足');
 });
 
 test('世界资产：三站可动节点、动态材质与灯罩自发光契约', () => {
@@ -76,5 +76,19 @@ test('世界资产：十个主题站点已接入配方且资产/锚点/机制节
   for (const id of ['M04', 'O03', 'O06']) {
     const recipe = siteRecipeFor(MISSION_BY_ID[id]);
     assert.ok(recipe.mechanism && Object.keys(recipe.mechanism).length > 0, `${id} 应带可动机构`);
+  }
+});
+
+test('世界资产：第三方 CC0 资产有来源/许可台账且不占任务点专用配方', () => {
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+  const third = Object.entries(manifest.assets).filter(([, e]) => e.meta?.thirdParty);
+  assert.ok(third.length >= 20, '第三方资产数量不足');
+  for (const [key, e] of third) {
+    const tp = e.meta.thirdParty;
+    assert.equal(tp.provider, 'Poly Haven');
+    assert.ok(/CC0/.test(tp.license), key + ' 许可应为 CC0');
+    assert.ok(tp.id && tp.url && tp.authors, key + ' 缺少 id/url/authors');
+    assert.ok(e.tris <= e.meta.budgetTris, key + ' 超出三角面预算');
+    assert.ok(e.bytes <= 900 * 1024, key + ' 体积过大');
   }
 });

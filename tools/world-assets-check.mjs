@@ -153,7 +153,7 @@ export function validateWorldAssets() {
   const onDisk = fs.readdirSync(WORLD_DIR).filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4)).sort();
   for (const k of onDisk) if (!listed.includes(k)) errors.push(`GLB 未登记进 manifest：${k}.glb`);
   for (const k of listed) if (!onDisk.includes(k)) errors.push(`manifest 登记但缺少 GLB 文件：${k}.glb`);
-  for (const k of listed) if (!CONTRACT[k]) errors.push(`资产 ${k} 未在 tools/world-assets-check.mjs 的 CONTRACT 登记`);
+  for (const k of listed) if (!CONTRACT[k] && !manifest.assets[k]?.meta?.thirdParty) errors.push(`资产 ${k} 未在 tools/world-assets-check.mjs 的 CONTRACT 登记`);
   for (const k of Object.keys(CONTRACT)) if (!listed.includes(k)) errors.push(`CONTRACT 登记的资产 ${k} 不在 manifest 中`);
 
   for (const key of listed) {
@@ -224,6 +224,11 @@ export function validateWorldAssets() {
       }
     }
 
+    // 第三方 CC0 资产的来源/许可台账
+    if (meta.thirdParty) {
+      const tp = meta.thirdParty;
+      for (const field of ['provider', 'license', 'id', 'url']) if (!tp[field]) push(`thirdParty.${field} 缺失`);
+    }
     // 运行时契约
     const c = CONTRACT[key];
     if (c) {

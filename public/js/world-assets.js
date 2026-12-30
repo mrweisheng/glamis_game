@@ -159,6 +159,47 @@ export function isolateNamedMaterials(root, names) {
   return out;
 }
 
+/**
+ * 用已加载的资产模板生成 InstancedMesh 集合（植被/岩石等高频散布件）。
+ * items: Array<THREE.Matrix4 | { matrix: THREE.Matrix4, color?: [r,g,b] }>
+ * 返回 THREE.Group（模板的每个 primitive 各建一个 InstancedMesh，共享实例矩阵与逐实例颜色）。
+ */
+export function createInstancedAsset(key, items, { name = `instanced:${key}`, castShadow = true, receiveShadow = true } = {}) {
+  const tpl = templates[key];
+  if (!tpl || !items || !items.length) return null;
+  const entries = items.map((it) => (it && it.isMatrix4 ? { matrix: it } : it));
+  const count = entries.length;
+  const group = new THREE.Group();
+  group.name = name;
+  tpl.updateMatrixWorld(true);
+  const mul = new THREE.Matrix4();
+  const col = new THREE.Color();
+  let meshes = 0;
+  tpl.traverse((o) => {
+    if (!o.isMesh) return;
+    const material = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!material) return;
+    const mesh = new THREE.InstancedMesh(o.geometry, material, count);
+    mesh.name = `${name}:${o.name || 'mesh'}`;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    let hasColor = false;
+    for (let i = 0; i < count; i++) {
+      mul.multiplyMatrices(entries[i].matrix, o.matrixWorld);
+      mesh.setMatrixAt(i, mul);
+      const c = entries[i].color;
+      if (c) { col.setRGB(c[0], c[1], c[2]); mesh.setColorAt(i, col); hasColor = true; }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (hasColor && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.computeBoundingBox();
+    group.add(mesh);
+    meshes++;
+  });
+  return meshes ? group : null;
+}
+
 /** 供界面状态判断的加载统计（调试/测试用）。 */
 export function worldAssetStats() {
   return { loaded: Object.keys(templates), failed: [...failed] };

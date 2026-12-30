@@ -109,6 +109,7 @@ node server.js 8080
 - `world-assets.js`：世界建筑与设施 GLB 预加载、实例克隆、`Anchor_*` 锚点读取、牌面画布贴图与灯具材质控制。
 - `site-recipes.js`：任务现场配方表（任务 → GLB / 动态材质 / 发光与标签锚点 / 机制节点），新主题点位登记即用。
 - `world-props.js`：北杆、任务现场路牌/状态灯、追踪信标与完成状态变化（三站 GLB 专用工厂 + 配方驱动通用现场站）。
+- `nature-scatter.js`：第三方 CC0 岩石/灌木/沙漠树的 `InstancedMesh` 散布（缺失时回退低模）。
 - `landmarks.js`：真实地标场景（Oldsmobile Hill、Competition Hill、Glamis Flats、Osborne Overlook 等）、旧路基电线杆、灌木/岩石散布与鸟群（道班房与发车拱门使用 GLB 模型）。
 - `visual-zones.js`：把五种地表面域烘焙成地形视觉遮罩。
 - `track-log.js`：本地车辙记录与 IndexedDB 48 小时持久化。
@@ -141,5 +142,6 @@ npm run smoke
 | --- | --- | --- |
 | three.js r186 及插件（`public/vendor/`） | [three.js](https://github.com/mrdoob/three.js) | MIT |
 | 沙地贴图（`assets/textures/`） | [Poly Haven](https://polyhaven.com)：Sand 03、Aerial Beach 01（Rob Tuytel） | CC0 |
+| 环境与道具模型（`assets/world/nature_*`、`prop_*`） | [Poly Haven](https://polyhaven.com)：Namaqualand 岩石/植物、箭筒树、篷布车、野餐桌、油桶等 24 件（作者见 [CREDITS](assets/third_party/CREDITS.md)） | CC0 |
 | 高程数据（`public/data/`） | USGS 3DEP（AWS Terrain Tiles 开放数据集） | 美国公有领域 |
 | 地标坐标（`public/js/places.js`） | 美国土地管理局（BLM）地标列表 | 美国公有领域（事实数据） |

@@ -95,9 +95,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.06,
-          5.0
+          5
         ],
         "Glow_0": [
           0.36,
@@ -105,7 +105,7 @@
           2.58
         ],
         "Glow_1": [
-          0.0,
+          0,
           2.72,
           3.04
         ],
@@ -115,8 +115,8 @@
           4.63
         ],
         "Label": [
-          0.0,
-          5.0,
+          0,
+          5,
           2.2
         ]
       },
@@ -171,9 +171,9 @@
       ],
       "anchors": {
         "Label": [
-          0.0,
+          0,
           6.9,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -238,19 +238,19 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.04,
-          0.0
+          0
         ],
         "Glow_0": [
-          0.0,
+          0,
           1.64,
           -0.22
         ],
         "Label": [
-          0.0,
+          0,
           2.95,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -318,9 +318,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.03,
-          0.0
+          0
         ],
         "Glow_0": [
           -0.86,
@@ -328,9 +328,9 @@
           0.05
         ],
         "Label": [
-          0.0,
+          0,
           3.25,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -393,9 +393,9 @@
       "dynamicMaterials": [],
       "anchors": {
         "Label": [
-          0.0,
+          0,
           4.7,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -447,14 +447,14 @@
       "dynamicMaterials": [],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.04,
-          0.0
+          0
         ],
         "Label": [
-          0.0,
+          0,
           2.98,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -523,9 +523,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.02,
-          0.0
+          0
         ],
         "Glow_0": [
           -1.28,
@@ -533,9 +533,9 @@
           -0.4
         ],
         "Label": [
-          0.0,
+          0,
           4.05,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -614,9 +614,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.04,
-          0.0
+          0
         ],
         "Glow_0": [
           1.28,
@@ -626,7 +626,7 @@
         "Label": [
           0.1,
           4.35,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -707,9 +707,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
-          0.0,
-          0.0
+          0,
+          0,
+          0
         ],
         "Glow_0": [
           -1.75,
@@ -717,9 +717,9 @@
           -0.72
         ],
         "Label": [
-          0.0,
+          0,
           4.5,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -737,6 +737,596 @@
           5.18,
           3.18,
           3.64
+        ]
+      }
+    },
+    "nature_bush_a": {
+      "file": "assets/world/nature_bush_a.glb",
+      "bytes": 613976,
+      "tris": 800,
+      "meta": {
+        "theme": "nature-plant",
+        "role": "scatter",
+        "archetype": "shrub",
+        "movable": [],
+        "budgetTris": 800,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "shrub_03",
+          "name": "Shrub 03",
+          "url": "https://polyhaven.com/a/shrub_03",
+          "authors": "Rico Cilliers（All）"
+        },
+        "normalize": "height",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_bush_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "shrub_03"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -1.696,
+          0,
+          -0.189
+        ],
+        "max": [
+          1.697,
+          1,
+          0.188
+        ],
+        "size": [
+          3.393,
+          1,
+          0.377
+        ]
+      }
+    },
+    "nature_bush_b": {
+      "file": "assets/world/nature_bush_b.glb",
+      "bytes": 523300,
+      "tris": 1000,
+      "meta": {
+        "theme": "nature-plant",
+        "role": "scatter",
+        "archetype": "shrub",
+        "movable": [],
+        "budgetTris": 1000,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "wild_rooibos_bush",
+          "name": "Wild Rooibos Bush",
+          "url": "https://polyhaven.com/a/wild_rooibos_bush",
+          "authors": "James Ray Cock（modeling）、Jenelle van Heerden（photography）"
+        },
+        "normalize": "height",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_bush_b_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "wild_rooibos_bush",
+        "wild_rooibos_bush_leaves",
+        "wild_rooibos_bush_twigs"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -2.091,
+          -0.002,
+          -0.779
+        ],
+        "max": [
+          2.103,
+          0.999,
+          0.767
+        ],
+        "size": [
+          4.195,
+          1.001,
+          1.546
+        ]
+      }
+    },
+    "nature_bush_dry_a": {
+      "file": "assets/world/nature_bush_dry_a.glb",
+      "bytes": 404176,
+      "tris": 799,
+      "meta": {
+        "theme": "nature-plant",
+        "role": "scatter",
+        "archetype": "dry-branches",
+        "movable": [],
+        "budgetTris": 800,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "dry_branches_medium_01",
+          "name": "Dry Branches Medium 01",
+          "url": "https://polyhaven.com/a/dry_branches_medium_01",
+          "authors": "Rico Cilliers（All）"
+        },
+        "normalize": "height",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_bush_dry_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "dry_branches_medium_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -1.547,
+          0.012,
+          -1.905
+        ],
+        "max": [
+          1.554,
+          0.996,
+          1.898
+        ],
+        "size": [
+          3.101,
+          0.984,
+          3.803
+        ]
+      }
+    },
+    "nature_bush_flower_a": {
+      "file": "assets/world/nature_bush_flower_a.glb",
+      "bytes": 299344,
+      "tris": 448,
+      "meta": {
+        "theme": "nature-plant",
+        "role": "scatter",
+        "archetype": "flower",
+        "movable": [],
+        "budgetTris": 450,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "flower_empodium",
+          "name": "Flower Empodium",
+          "url": "https://polyhaven.com/a/flower_empodium",
+          "authors": "Jenelle van Heerden（Photography）、Rico Cilliers（modeling）"
+        },
+        "normalize": "height",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_bush_flower_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "flower_empodium"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -2.466,
+          -0.005,
+          -0.528
+        ],
+        "max": [
+          2.464,
+          1,
+          0.529
+        ],
+        "size": [
+          4.929,
+          1.005,
+          1.057
+        ]
+      }
+    },
+    "nature_rock_a": {
+      "file": "assets/world/nature_rock_a.glb",
+      "bytes": 418148,
+      "tris": 1599,
+      "meta": {
+        "theme": "nature-rock",
+        "role": "scatter",
+        "archetype": "boulder",
+        "movable": [],
+        "budgetTris": 1600,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "namaqualand_boulder_02",
+          "name": "Namaqualand Boulder 02",
+          "url": "https://polyhaven.com/a/namaqualand_boulder_02",
+          "authors": "Greg Zaal（Photography）、Rico Cilliers（modeling）"
+        },
+        "normalize": "max",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_rock_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "boulder_02"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.493,
+          -0.002,
+          -0.245
+        ],
+        "max": [
+          0.499,
+          0.347,
+          0.244
+        ],
+        "size": [
+          0.992,
+          0.349,
+          0.49
+        ]
+      }
+    },
+    "nature_rock_b": {
+      "file": "assets/world/nature_rock_b.glb",
+      "bytes": 351672,
+      "tris": 1599,
+      "meta": {
+        "theme": "nature-rock",
+        "role": "scatter",
+        "archetype": "boulder",
+        "movable": [],
+        "budgetTris": 1600,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "namaqualand_boulder_03",
+          "name": "Namaqualand Boulder 03",
+          "url": "https://polyhaven.com/a/namaqualand_boulder_03",
+          "authors": "Jenelle van Heerden（modeling）、Dario Barresi（Photography）"
+        },
+        "normalize": "max",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_rock_b_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "boulder_03"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.393,
+          0,
+          -0.504
+        ],
+        "max": [
+          0.393,
+          0.481,
+          0.505
+        ],
+        "size": [
+          0.785,
+          0.481,
+          1.01
+        ]
+      }
+    },
+    "nature_rock_c": {
+      "file": "assets/world/nature_rock_c.glb",
+      "bytes": 345412,
+      "tris": 1500,
+      "meta": {
+        "theme": "nature-rock",
+        "role": "scatter",
+        "archetype": "boulder",
+        "movable": [],
+        "budgetTris": 1500,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "namaqualand_boulder_04",
+          "name": "Namaqualand Boulder 04",
+          "url": "https://polyhaven.com/a/namaqualand_boulder_04",
+          "authors": "Jenelle van Heerden（All）"
+        },
+        "normalize": "max",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_rock_c_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "boulder_04"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.498,
+          0.004,
+          -0.492
+        ],
+        "max": [
+          0.502,
+          0.749,
+          0.491
+        ],
+        "size": [
+          1,
+          0.745,
+          0.984
+        ]
+      }
+    },
+    "nature_rock_cluster_a": {
+      "file": "assets/world/nature_rock_cluster_a.glb",
+      "bytes": 374436,
+      "tris": 1600,
+      "meta": {
+        "theme": "nature-rock",
+        "role": "scatter",
+        "archetype": "rock-cluster",
+        "movable": [],
+        "budgetTris": 1600,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "namaqualand_stones_01",
+          "name": "Namaqualand Stones 01",
+          "url": "https://polyhaven.com/a/namaqualand_stones_01",
+          "authors": "Greg Zaal（Photography）、Jenelle van Heerden（modeling）"
+        },
+        "normalize": "max",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_rock_cluster_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "namaqualand_stones_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.5,
+          0,
+          -0.056
+        ],
+        "max": [
+          0.501,
+          0.082,
+          0.054
+        ],
+        "size": [
+          1.001,
+          0.082,
+          0.11
+        ]
+      }
+    },
+    "nature_rock_d": {
+      "file": "assets/world/nature_rock_d.glb",
+      "bytes": 231740,
+      "tris": 1199,
+      "meta": {
+        "theme": "nature-rock",
+        "role": "scatter",
+        "archetype": "boulder",
+        "movable": [],
+        "budgetTris": 1200,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "rock_09",
+          "name": "Rock 09",
+          "url": "https://polyhaven.com/a/rock_09",
+          "authors": "Jenelle van Heerden（All）"
+        },
+        "normalize": "max",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_rock_d_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "rock_09"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.257,
+          0,
+          -0.5
+        ],
+        "max": [
+          0.256,
+          0.226,
+          0.501
+        ],
+        "size": [
+          0.513,
+          0.226,
+          1.001
+        ]
+      }
+    },
+    "nature_rock_small_a": {
+      "file": "assets/world/nature_rock_small_a.glb",
+      "bytes": 203652,
+      "tris": 800,
+      "meta": {
+        "theme": "nature-rock",
+        "role": "scatter",
+        "archetype": "pebble",
+        "movable": [],
+        "budgetTris": 800,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "moon_rock_01",
+          "name": "Moon Rock 01",
+          "url": "https://polyhaven.com/a/moon_rock_01",
+          "authors": "Greg Zaal（Photography）、Rico Cilliers（Photography）、Jenelle van Heerden（Processing）、Dario Barresi（Processing）"
+        },
+        "normalize": "max",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_rock_small_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "moon_rock_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.506,
+          -0.01,
+          -0.263
+        ],
+        "max": [
+          0.511,
+          0.37,
+          0.276
+        ],
+        "size": [
+          1.017,
+          0.379,
+          0.539
+        ]
+      }
+    },
+    "nature_tree_dead_a": {
+      "file": "assets/world/nature_tree_dead_a.glb",
+      "bytes": 307136,
+      "tris": 1399,
+      "meta": {
+        "theme": "nature-tree",
+        "role": "scatter",
+        "archetype": "dead-trunk",
+        "movable": [],
+        "budgetTris": 1400,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "dead_quiver_trunk",
+          "name": "Dead Quiver Trunk",
+          "url": "https://polyhaven.com/a/dead_quiver_trunk",
+          "authors": "James Ray Cock（Photography）、Dario Barresi（Photography）、Rico Cilliers（modeling）"
+        },
+        "normalize": "height",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_tree_dead_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "dead_quiver_trunk"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.077,
+          0.001,
+          -0.068
+        ],
+        "max": [
+          0.077,
+          1,
+          0.066
+        ],
+        "size": [
+          0.154,
+          0.999,
+          0.133
+        ]
+      }
+    },
+    "nature_tree_quiver_a": {
+      "file": "assets/world/nature_tree_quiver_a.glb",
+      "bytes": 433348,
+      "tris": 2599,
+      "meta": {
+        "theme": "nature-tree",
+        "role": "scatter",
+        "archetype": "quiver-tree",
+        "movable": [],
+        "budgetTris": 2600,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "quiver_tree_02",
+          "name": "Quiver Tree 02",
+          "url": "https://polyhaven.com/a/quiver_tree_02",
+          "authors": "Dario Barresi（photography）、Rico Cilliers（modeling）"
+        },
+        "normalize": "height",
+        "targetSize": 1
+      },
+      "nodes": [
+        "nature_tree_quiver_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "quiver_tree_02"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.299,
+          0,
+          -0.297
+        ],
+        "max": [
+          0.296,
+          1.001,
+          0.297
+        ],
+        "size": [
+          0.595,
+          1.001,
+          0.594
         ]
       }
     },
@@ -801,9 +1391,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
-          0.0,
-          0.0
+          0,
+          0,
+          0
         ],
         "Glow_0": [
           -0.4,
@@ -821,14 +1411,14 @@
           0.48
         ],
         "Label": [
-          0.0,
+          0,
           6.2,
-          0.0
+          0
         ],
         "Light": [
-          0.0,
+          0,
           10.2,
-          0.0
+          0
         ],
         "CableStart": [
           1.8,
@@ -896,9 +1486,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.04,
-          0.0
+          0
         ],
         "Glow_0": [
           1.52,
@@ -906,9 +1496,9 @@
           -0.66
         ],
         "Label": [
-          0.0,
+          0,
           3.05,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -978,9 +1568,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.06,
-          0.0
+          0
         ],
         "Glow_0": [
           -1.12,
@@ -988,9 +1578,9 @@
           -0.08
         ],
         "Label": [
-          0.0,
+          0,
           4.35,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -1057,19 +1647,19 @@
       ],
       "anchors": {
         "Glow_0": [
-          0.0,
+          0,
           2.88,
           -1.8
         ],
         "Glow_1": [
-          0.0,
+          0,
           2.88,
           1.8
         ],
         "Light": [
-          0.0,
+          0,
           2.85,
-          0.0
+          0
         ],
         "Attach": [
           2.35,
@@ -1092,6 +1682,598 @@
           6.269,
           4.214,
           8.56
+        ]
+      }
+    },
+    "prop_barrel_a": {
+      "file": "assets/world/prop_barrel_a.glb",
+      "bytes": 167016,
+      "tris": 1200,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "barrel",
+        "movable": [],
+        "budgetTris": 1200,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "Barrel_01",
+          "name": "Barrel_01",
+          "url": "https://polyhaven.com/a/Barrel_01",
+          "authors": "Jorge Camacho（All）"
+        },
+        "normalize": "max",
+        "targetSize": 0.9
+      },
+      "nodes": [
+        "prop_barrel_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "Barrel_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.288,
+          0,
+          -0.288
+        ],
+        "max": [
+          0.288,
+          0.9,
+          0.288
+        ],
+        "size": [
+          0.577,
+          0.9,
+          0.577
+        ]
+      }
+    },
+    "prop_barrel_b": {
+      "file": "assets/world/prop_barrel_b.glb",
+      "bytes": 131744,
+      "tris": 899,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "barrel",
+        "movable": [],
+        "budgetTris": 900,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "barrel_03",
+          "name": "Barrel 03",
+          "url": "https://polyhaven.com/a/barrel_03",
+          "authors": "Serhii Khromov（All）"
+        },
+        "normalize": "max",
+        "targetSize": 0.93
+      },
+      "nodes": [
+        "prop_barrel_b_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "barrel_03"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.317,
+          0,
+          -0.319
+        ],
+        "max": [
+          0.317,
+          0.93,
+          0.319
+        ],
+        "size": [
+          0.633,
+          0.93,
+          0.638
+        ]
+      }
+    },
+    "prop_barrier_a": {
+      "file": "assets/world/prop_barrier_a.glb",
+      "bytes": 320332,
+      "tris": 1200,
+      "meta": {
+        "theme": "prop-road",
+        "role": "prop",
+        "archetype": "road-barrier",
+        "movable": [],
+        "budgetTris": 1200,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "concrete_road_barrier",
+          "name": "Concrete Road Barrier",
+          "url": "https://polyhaven.com/a/concrete_road_barrier",
+          "authors": "Amal Kumar（All）"
+        },
+        "normalize": "max",
+        "targetSize": 1.6
+      },
+      "nodes": [
+        "prop_barrier_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "concrete_road_barrier"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.799,
+          -0.002,
+          -0.328
+        ],
+        "max": [
+          0.8,
+          0.86,
+          0.329
+        ],
+        "size": [
+          1.599,
+          0.862,
+          0.657
+        ]
+      }
+    },
+    "prop_chair_a": {
+      "file": "assets/world/prop_chair_a.glb",
+      "bytes": 167900,
+      "tris": 900,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "chair",
+        "movable": [],
+        "budgetTris": 900,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "plastic_monobloc_chair_01",
+          "name": "Plastic Monobloc Chair 01",
+          "url": "https://polyhaven.com/a/plastic_monobloc_chair_01",
+          "authors": "Kuutti Siitonen（All）"
+        },
+        "normalize": "max",
+        "targetSize": 0.88
+      },
+      "nodes": [
+        "prop_chair_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "plastic_monobloc_chair_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.323,
+          0,
+          -0.314
+        ],
+        "max": [
+          0.323,
+          0.881,
+          0.314
+        ],
+        "size": [
+          0.646,
+          0.881,
+          0.629
+        ]
+      }
+    },
+    "prop_covered_car": {
+      "file": "assets/world/prop_covered_car.glb",
+      "bytes": 245348,
+      "tris": 3199,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "covered-car",
+        "movable": [],
+        "budgetTris": 3200,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "covered_car",
+          "name": "Covered Car",
+          "url": "https://polyhaven.com/a/covered_car",
+          "authors": "MP（All）"
+        },
+        "normalize": "max",
+        "targetSize": 4.4
+      },
+      "nodes": [
+        "prop_covered_car_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "covered_car",
+        "covered_car.001"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.901,
+          -0.01,
+          -2.197
+        ],
+        "max": [
+          0.905,
+          1.416,
+          2.197
+        ],
+        "size": [
+          1.806,
+          1.426,
+          4.394
+        ]
+      }
+    },
+    "prop_crate_a": {
+      "file": "assets/world/prop_crate_a.glb",
+      "bytes": 156544,
+      "tris": 1199,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "crate",
+        "movable": [],
+        "budgetTris": 1200,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "wooden_crate_01",
+          "name": "Wooden Crate 01",
+          "url": "https://polyhaven.com/a/wooden_crate_01",
+          "authors": "James Ray Cock（All）"
+        },
+        "normalize": "max",
+        "targetSize": 0.83
+      },
+      "nodes": [
+        "prop_crate_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "wooden_crate_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.412,
+          0.001,
+          -0.204
+        ],
+        "max": [
+          0.412,
+          0.351,
+          0.206
+        ],
+        "size": [
+          0.825,
+          0.35,
+          0.41
+        ]
+      }
+    },
+    "prop_fire_pit": {
+      "file": "assets/world/prop_fire_pit.glb",
+      "bytes": 378412,
+      "tris": 1399,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "fire-pit",
+        "movable": [],
+        "budgetTris": 1400,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "stone_fire_pit",
+          "name": "Stone Fire Pit",
+          "url": "https://polyhaven.com/a/stone_fire_pit",
+          "authors": "Sebastian Platen（All）"
+        },
+        "normalize": "max",
+        "targetSize": 1.45
+      },
+      "nodes": [
+        "prop_fire_pit_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "stone_fire_pit"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.725,
+          0.003,
+          -0.715
+        ],
+        "max": [
+          0.723,
+          0.392,
+          0.717
+        ],
+        "size": [
+          1.448,
+          0.388,
+          1.433
+        ]
+      }
+    },
+    "prop_picnic_table": {
+      "file": "assets/world/prop_picnic_table.glb",
+      "bytes": 259316,
+      "tris": 1999,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "picnic-table",
+        "movable": [],
+        "budgetTris": 2000,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "wooden_picnic_table",
+          "name": "Wooden Picnic Table",
+          "url": "https://polyhaven.com/a/wooden_picnic_table",
+          "authors": "Ulan Cabanilla（All）"
+        },
+        "normalize": "max",
+        "targetSize": 3
+      },
+      "nodes": [
+        "prop_picnic_table_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "wooden_picnic_table_bottom",
+        "wooden_picnic_table_table"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -1.112,
+          -0.001,
+          -1.5
+        ],
+        "max": [
+          1.112,
+          0.74,
+          1.5
+        ],
+        "size": [
+          2.224,
+          0.741,
+          3
+        ]
+      }
+    },
+    "prop_street_lamp": {
+      "file": "assets/world/prop_street_lamp.glb",
+      "bytes": 379640,
+      "tris": 1400,
+      "meta": {
+        "theme": "prop-road",
+        "role": "prop",
+        "archetype": "street-lamp",
+        "movable": [],
+        "budgetTris": 1400,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "street_lamp_02",
+          "name": "Street Lamp 02",
+          "url": "https://polyhaven.com/a/street_lamp_02",
+          "authors": "Josh Dean（All）"
+        },
+        "normalize": "max",
+        "targetSize": 1.7
+      },
+      "nodes": [
+        "prop_street_lamp_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "street_lamp_02",
+        "street_lamp_02_bulb",
+        "street_lamp_02_glass"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.195,
+          0.001,
+          -0.411
+        ],
+        "max": [
+          0.195,
+          1.698,
+          0.408
+        ],
+        "size": [
+          0.39,
+          1.697,
+          0.819
+        ]
+      }
+    },
+    "prop_tool_chest": {
+      "file": "assets/world/prop_tool_chest.glb",
+      "bytes": 206700,
+      "tris": 1799,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "tool-chest",
+        "movable": [],
+        "budgetTris": 1800,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "metal_tool_chest",
+          "name": "Metal Tool Chest",
+          "url": "https://polyhaven.com/a/metal_tool_chest",
+          "authors": "Yann Kervran（Rigging）、John Hutcheson（Modeling & Texturing）"
+        },
+        "normalize": "max",
+        "targetSize": 0.69
+      },
+      "nodes": [
+        "prop_tool_chest_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "metal_tool_chest"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.347,
+          0,
+          -0.205
+        ],
+        "max": [
+          0.345,
+          0.656,
+          0.206
+        ],
+        "size": [
+          0.692,
+          0.656,
+          0.411
+        ]
+      }
+    },
+    "prop_tyre_a": {
+      "file": "assets/world/prop_tyre_a.glb",
+      "bytes": 364492,
+      "tris": 1400,
+      "meta": {
+        "theme": "prop-camp",
+        "role": "prop",
+        "archetype": "tyre",
+        "movable": [],
+        "budgetTris": 1400,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "old_tyre",
+          "name": "Old Tyre",
+          "url": "https://polyhaven.com/a/old_tyre",
+          "authors": "MP（All）"
+        },
+        "normalize": "max",
+        "targetSize": 0.75
+      },
+      "nodes": [
+        "prop_tyre_a_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "old_tyre"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.375,
+          -0.002,
+          -0.104
+        ],
+        "max": [
+          0.375,
+          0.752,
+          0.103
+        ],
+        "size": [
+          0.75,
+          0.754,
+          0.207
+        ]
+      }
+    },
+    "prop_utility_box": {
+      "file": "assets/world/prop_utility_box.glb",
+      "bytes": 159492,
+      "tris": 1200,
+      "meta": {
+        "theme": "prop-road",
+        "role": "prop",
+        "archetype": "utility-box",
+        "movable": [],
+        "budgetTris": 1200,
+        "thirdParty": {
+          "provider": "Poly Haven",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "id": "utility_box_01",
+          "name": "Utility Box 01",
+          "url": "https://polyhaven.com/a/utility_box_01",
+          "authors": "James Ray Cock（All）"
+        },
+        "normalize": "max",
+        "targetSize": 1.12
+      },
+      "nodes": [
+        "prop_utility_box_Static"
+      ],
+      "movable": [],
+      "materials": [
+        "utility_box_01"
+      ],
+      "dynamicMaterials": [],
+      "anchors": {},
+      "bounds": {
+        "min": [
+          -0.259,
+          0,
+          -0.215
+        ],
+        "max": [
+          0.259,
+          1.119,
+          0.216
+        ],
+        "size": [
+          0.518,
+          1.119,
+          0.431
         ]
       }
     },
@@ -1144,19 +2326,19 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.02,
-          0.0
+          0
         ],
         "Glow_0": [
-          0.0,
+          0,
           2.61,
           -0.28
         ],
         "Label": [
-          0.0,
+          0,
           3.65,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -1211,14 +2393,14 @@
       ],
       "anchors": {
         "Top": [
-          0.0,
+          0,
           2.7,
-          0.0
+          0
         ],
         "Glow_0": [
           0.36,
           2.05,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -1284,9 +2466,9 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.02,
-          0.0
+          0
         ],
         "Glow_0": [
           0.05,
@@ -1294,9 +2476,9 @@
           0.34
         ],
         "Label": [
-          0.0,
+          0,
           4.55,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -1360,19 +2542,19 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.02,
-          0.0
+          0
         ],
         "Glow_0": [
-          0.0,
+          0,
           3.23,
           -0.1
         ],
         "Label": [
-          0.0,
+          0,
           3.98,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -1419,14 +2601,14 @@
       "dynamicMaterials": [],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.04,
-          0.0
+          0
         ],
         "Label": [
-          0.0,
+          0,
           3.25,
-          0.0
+          0
         ]
       },
       "bounds": {
@@ -1500,19 +2682,19 @@
       ],
       "anchors": {
         "Beacon": [
-          0.0,
+          0,
           0.02,
-          0.0
+          0
         ],
         "Glow_0": [
-          0.0,
+          0,
           2.77,
           0.18
         ],
         "Label": [
-          0.0,
+          0,
           6.15,
-          0.0
+          0
         ]
       },
       "bounds": {

@@ -8,7 +8,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLACES, placeXZ } from './places.js';
 import { MISSION_DATA } from './mission-data.js';
 import { SURFACE_ZONES, createWorldSurfaceMap } from './world-zones.js';
-import { instantiateWorldAsset, applyCanvasMap } from './world-assets.js';
+import { instantiateWorldAsset, applyCanvasMap, hasWorldAsset } from './world-assets.js';
+import { createNatureScatter } from './nature-scatter.js';
 
 const FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
 const UP = new THREE.Vector3(0, 1, 0);
@@ -259,6 +260,18 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     root.add(g);
     groups.push(g);
     return g;
+  };
+
+  // 第三方 CC0 道具（Poly Haven）：直接克隆 assets/world/prop_*.glb，缺失时由调用方回退程序化件
+  const addProp = (g, key, x, z, yaw = 0, scale = 1, y = 0.02) => {
+    const inst = instantiateWorldAsset(key);
+    if (!inst) return null;
+    inst.root.userData.keep = true;
+    inst.root.position.set(x, y, z);
+    inst.root.rotation.y = yaw;
+    if (scale !== 1) inst.root.scale.setScalar(scale);
+    g.add(inst.root);
+    return inst.root;
   };
 
   const addBox = (g, w, h, d, mat, x, y, z, ry = 0, rx = 0, rz = 0) => {
@@ -586,16 +599,20 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addStringLights(g, 0, 9.5, 0, 0, 3.55, 0.7, 10);
       addStringLights(g, -4.4, 3.55, 0.7, -4.2, 2.6, -3.6, 8);
       addStringLights(g, 4.4, 3.55, 0.7, 4.8, 3.2, 3.4, 8);
-      addPicnicTable(g, -3.4, 3.4, 0.25);
-      addPicnicTable(g, 3.4, 3.6, -0.3);
+      if (!addProp(g, 'propPicnicTable', -3.4, 3.4, 0.25)) addPicnicTable(g, -3.4, 3.4, 0.25);
+      if (!addProp(g, 'propPicnicTable', 3.4, 3.6, -0.3)) addPicnicTable(g, 3.4, 3.6, -0.3);
+      addProp(g, 'propCoveredCar', -6.6, 4.8, 0.55);
+      addProp(g, 'propChairA', 5.9, -2.7, -2.3);
+      addProp(g, 'propChairA', 3.8, -2.6, 0.6);
       addCooler(g, -1.8, 4.2, 0.2);
       addCooler(g, 4.5, 4.3, -0.3);
       addTireStack(g, -5.3, 2.2, 3);
       addTireStack(g, 5.6, 1.2, 2);
-      addBarrel(g, -5.2, -1.4, mats.barrelBlue);
-      addBarrel(g, 5.3, -1.6, mats.barrelRed);
+      if (!addProp(g, 'propBarrelA', -5.2, -1.4, 0.4)) addBarrel(g, -5.2, -1.4, mats.barrelBlue);
+      if (!addProp(g, 'propBarrelB', 5.3, -1.6, -0.5)) addBarrel(g, 5.3, -1.6, mats.barrelRed);
       addTrashCan(g, 5.5, 4.1);
-      addFireRing(g, 4.8, -2.0);
+      if (!addProp(g, 'propFirePit', 4.8, -2.0, 0.4)) addFireRing(g, 4.8, -2.0);
+      addLight(g, 4.8, 0.7, -2.0, 2.6, 0xff8a3a);
       addTrafficCone(g, -6.0, 4.3);
       addTrafficCone(g, 6.0, 4.5);
       addLight(g, 0, 3.9, 0.7, 7);
@@ -615,6 +632,8 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addArch(g, 'COMPETITION HILL');
       addFlag(g, -4.8, 0, 1.2, 5.2, 'red', 1.0, 0.2);
       addFlag(g, 4.8, 0, 1.2, 5.2, 'yellow', 1.0, 0.2);
+      addProp(g, 'propBarrierA', -4.7, 2.6, 0.35);
+      addProp(g, 'propBarrierA', 4.7, 2.6, -0.35);
       addGroup(g, spot.x, spot.z, 0.2, true);
       noteSpot('comp', spot.x, spot.z, 0.2);
     }
@@ -656,8 +675,12 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addSwingSet(swing); swing.position.set(11, 0, -4.5); swing.rotation.y = 0.45; g.add(swing);
       // 营地天幕、野餐桌与活动区
       addCanopy(g, -10.5, 1.8, 9.6, 5.4, 3.4, mats.canopyBlue, 0.08, 6);
-      addPicnicTable(g, -11.8, 1.5, 0.08);
-      addPicnicTable(g, -9.0, 2.2, -0.06);
+      if (!addProp(g, 'propPicnicTable', -12.0, 1.4, 0.08)) addPicnicTable(g, -11.8, 1.5, 0.08);
+      if (!addProp(g, 'propPicnicTable', -8.4, 2.6, -0.06)) addPicnicTable(g, -9.0, 2.2, -0.06);
+      addProp(g, 'propCoveredCar', -7.8, -6.8, 0.9);
+      addProp(g, 'propToolChest', 2.6, 3.0, 0.4);
+      addProp(g, 'propBarrierA', -2.6, 10.4, 0.15);
+      addProp(g, 'propBarrierA', 2.6, 10.4, -0.15);
       addStringLights(g, -3.4, 3.05, -1.8, -5.4, 3.45, 1.8, 9);
       addStringLights(g, -5.4, 3.45, 1.8, -14.4, 3.45, 1.8, 10);
       addStringLights(g, -14.4, 3.45, 1.8, -6.0, 4.6, 12.5, 9);
@@ -666,11 +689,14 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addVolleyballNet(g, 8.0, 4.2, 0.55);
       addBench(g, 3.8, -5.2, 0.3);
       addBench(g, 6.2, -6.0, -0.2);
-      addFireRing(g, 4.5, -7.5);
+      if (!addProp(g, 'propFirePit', 4.5, -7.5, 0.3)) addFireRing(g, 4.5, -7.5);
+      addProp(g, 'propChairA', 3.4, -6.6, -2.1);
+      addProp(g, 'propChairA', 5.7, -6.7, 0.5);
+      addLight(g, 4.5, 0.7, -7.5, 2.6, 0xff8a3a);
       addTireStack(g, 13.8, -2.0, 4);
       addTireStack(g, -14.6, -2.4, 3);
-      addBarrel(g, -15.2, 4.4, mats.barrelBlue);
-      addBarrel(g, 2.9, 5.6, mats.barrelRed);
+      if (!addProp(g, 'propBarrelA', -15.2, 4.4, 0.2)) addBarrel(g, -15.2, 4.4, mats.barrelBlue);
+      if (!addProp(g, 'propBarrelB', 2.9, 5.6, -0.3)) addBarrel(g, 2.9, 5.6, mats.barrelRed);
       addCrate(g, -1.8, -3.8, 0.62, 0.2);
       addCrate(g, -2.4, -4.4, 0.48, -0.3);
       addCrate(g, 1.6, 6.2, 0.55, 0.5);
@@ -704,6 +730,9 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       // 入口石板与矮石堆
       for (let i = 0; i < 4; i++) addBox(g, 1.5, 0.08, 0.55, mats.weathered, 0.1, 0.04, 3.0 + i * 0.7, 0.04 * (i - 1));
       addCairn(g, 3.7, 2.4, 1.0);
+      addProp(g, 'propPicnicTable', -2.9, 2.9, 0.35);
+      addProp(g, 'propChairA', -3.2, 0.1, 1.2);
+      addProp(g, 'propChairA', 0.7, -1.9, -1.9);
       addGroup(g, spot.x, spot.z, -0.5, true);
       noteSpot('osborne', spot.x, spot.z, -0.5);
     }
@@ -772,7 +801,13 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     }
   }
 
-  // ---------- 环境植被与岩石（合并为两个大网格） ----------
+  // ---------- 环境植被与岩石：优先第三方 CC0 扫描模型 InstancedMesh；缺失时回退原低模合并网格 ----------
+  let cc0Scatter = false;
+  if (hasWorldAsset('natureRockA') && hasWorldAsset('natureBushA')) {
+    cc0Scatter = createNatureScatter({ root, terrainData, spawn });
+  }
+  if (!cc0Scatter) {
+  // ---------- 环境植被与岩石（低模回退，合并为两个大网格） ----------
   {
     const surf = createWorldSurfaceMap();
     const missionPts = MISSION_DATA.map((m) => m.interaction?.point || m.position).filter(Boolean);
@@ -933,6 +968,8 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       mesh.receiveShadow = true; mesh.name = 'desert-rocks';
       root.add(mesh);
     }
+  }
+
   }
 
   // ---------- 盘旋的鸟群（氛围，低模剪影） ----------
