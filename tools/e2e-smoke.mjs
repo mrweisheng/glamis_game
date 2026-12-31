@@ -340,7 +340,7 @@ async function main() {
     return true;
   })()`);
   await sleep(350);
-  evalJs(`(() => { const g = window.__game, p = g.missions.getMission('M02').interaction.point; g.car.reset(p.x, p.z, 0); return true; })()`);
+  evalJs(`(() => { const g = window.__game, m = g.missions.getMission('M02'), p = m.interaction.point, a = m.propAnchor; g.car.reset(p.x, p.z, Math.atan2(a.x - p.x, a.z - p.z)); return true; })()`);
   await sleep(500);
   const nearM02 = JSON.parse(evalJs(`JSON.stringify({
     parking: window.__game.parking.getState().state,
@@ -349,6 +349,8 @@ async function main() {
     prompt: document.getElementById('interact-text')?.textContent || '',
   })`));
   if (nearM02.parking !== 'ready' || nearM02.target !== 'M02' || !nearM02.route?.completed || nearM02.route?.branchId !== 'west') fail('M02 碗底→西肩→泵站路线未就绪: ' + JSON.stringify(nearM02));
+  const m02Prompt = JSON.parse(evalJs(`JSON.stringify({ visible: document.getElementById('world-prompt')?.classList.contains('visible'), key: document.getElementById('wp-key')?.textContent || '', action: document.getElementById('wp-action')?.textContent || '', interactDisplay: getComputedStyle(document.getElementById('interact')).display })`));
+  if (!m02Prompt.visible || m02Prompt.key !== 'F' || m02Prompt.action !== '启动泵站' || m02Prompt.interactDisplay !== 'none') fail('M02 可操作时应显示锚定在泵站上的世界空间键帽提示并隐藏重复底部条: ' + JSON.stringify(m02Prompt));
   if (!nearM02.prompt.includes('启动泵站')) fail('M02 现场操作句应直接写明启动泵站: ' + JSON.stringify(nearM02));
   // 第一次 F 用于关闭 M01 的现场记录卡，不能顺带激活停车；松开后第二次按下才开始 M02 过程交互。
   evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); true`);

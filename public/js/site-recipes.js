@@ -64,7 +64,7 @@ export const SITE_RECIPES = Object.freeze({
     faceMaps: { GaugeFace: 'overlookDial' },
     mechanism: { wheel: 'Dial' },
     // 贴在奥斯本观景木台旁：以 landmarks.spots.osborne 为基准，前院右前偏移 [x, z]
-    place: { landmark: 'osborne', offset: [3.4, 4.0] },
+    place: { landmark: 'osborne', offset: [3.54, -3.35] },
   }),
 
   // ---------- 可选 ----------

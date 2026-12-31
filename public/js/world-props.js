@@ -3,7 +3,7 @@
 // （assets/world/*.glb，由 blender/world_props/build.py 生成），本模块负责实例摆放、交互节点驱动、
 // 画布牌面贴图与灯光/状态联动，保持“在哪停、这里是什么任务、是否已完成”的可读锚点。
 import * as THREE from 'three';
-import { MISSION_DATA, INITIAL_SPAWN, PICKUP_SPAWN } from './mission-data.js';
+import { MISSION_DATA, INITIAL_SPAWN, PICKUP_SPAWN, getNewGameStart } from './mission-data.js';
 import { MISSION_STATUS } from './mission-status.js';
 import { t as T } from './text.js';
 import { mechanismPose } from './mechanism-pose.js';
@@ -450,7 +450,194 @@ function makeBeacon(color) {
   mesh.visible = false;
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
+  mesh.userData.noCollide = true;
   return mesh;
+}
+
+// ---------- 贴地色带 / 圆环（逐顶点贴合地形，用于白环出口、停车圈与路线引导） ----------
+function terrainRibbonGeometry(terrainData, points, width, { closed = false, lift = 0.07 } = {}) {
+  const pts = points.map((p) => ({ x: p.x, z: p.z }));
+  if (closed && pts.length > 2) pts.push({ ...pts[0] });
+  const positions = [], indices = [];
+  const half = width / 2;
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
+    let tx = next.x - prev.x, tz = next.z - prev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    tx /= len; tz /= len;
+    const nx = tz, nz = -tx;
+    for (const s of [-1, 1]) {
+      const x = pts[i].x + nx * half * s, z = pts[i].z + nz * half * s;
+      positions.push(x, terrainData.height(x, z) + lift, z);
+    }
+    if (i > 0) {
+      const a = (i - 1) * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function circlePoints(cx, cz, radius, segments = 64) {
+  const out = [];
+  for (let i = 0; i < segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    out.push({ x: cx + Math.cos(a) * radius, z: cz + Math.sin(a) * radius });
+  }
+  return out;
+}
+
+function linePoints(ax, az, bx, bz, step = 2) {
+  const len = Math.hypot(bx - ax, bz - az);
+  const n = Math.max(1, Math.ceil(len / step));
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push({ x: ax + (bx - ax) * i / n, z: az + (bz - az) * i / n });
+  return out;
+}
+
+function makeTerrainRing(terrainData, cx, cz, radius, width, color, opacity = 0.55) {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(terrainRibbonGeometry(terrainData, circlePoints(cx, cz, radius), width, { closed: true }), mat);
+  mesh.renderOrder = 2;
+  mesh.userData.noCollide = true;
+  return mesh;
+}
+
+function makeTerrainBand(terrainData, ax, az, bx, bz, width, color, opacity = 0.75) {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(terrainRibbonGeometry(terrainData, linePoints(ax, az, bx, bz), width), mat);
+  mesh.renderOrder = 2;
+  mesh.userData.noCollide = true;
+  return mesh;
+}
+
+let _focusTex = null;
+function focusRingTexture() {
+  if (_focusTex) return _focusTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineWidth = 7;
+  g.beginPath(); g.arc(64, 64, 46, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 3;
+  g.beginPath(); g.arc(64, 64, 30, 0, Math.PI * 2); g.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    g.beginPath();
+    g.moveTo(64 + Math.cos(a) * 38, 64 + Math.sin(a) * 38);
+    g.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58);
+    g.stroke();
+  }
+  _focusTex = new THREE.CanvasTexture(cv);
+  _focusTex.colorSpace = THREE.SRGBColorSpace;
+  return _focusTex;
+}
+
+function makeFocusHalo() {
+  const mat = new THREE.SpriteMaterial({ map: focusRingTexture(), color: 0xffe2a8, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.4, 2.4, 1);
+  sprite.renderOrder = 7;
+  sprite.visible = false;
+  sprite.userData.noCollide = true;
+  return sprite;
+}
+
+function routeObjectivePoint(step) {
+  const p = step?.objectivePoint;
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) return { x: p.x, z: p.z };
+  const t = step?.targets?.[0];
+  if (!t) return null;
+  if (t.kind === 'circle' && t.center) return { x: t.center.x, z: t.center.z };
+  if (t.kind === 'gate' && t.a && t.b) return { x: (t.a.x + t.b.x) / 2, z: (t.a.z + t.b.z) / 2 };
+  return null;
+}
+
+function makeRouteGuide() {
+  const group = new THREE.Group();
+  group.name = 'route-guide';
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(4.1, 4.55, 56), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.14;
+  ring.renderOrder = 2;
+  ring.userData.noCollide = true;
+  group.add(ring);
+  const beam = makeRouteGuideBeam();
+  group.add(beam);
+  group.visible = false;
+  return { group, ring, beam };
+}
+
+function makeRouteGuideBeam() {
+  const mat = new THREE.MeshBasicMaterial({
+    map: beamTexture(), color: 0xffd27a, transparent: true, opacity: 0.42, depthWrite: false,
+    side: THREE.DoubleSide, fog: false,
+  });
+  const geo = new THREE.CylinderGeometry(0.55, 1.35, 15, 12, 1, true);
+  geo.translate(0, 7.5, 0);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 3;
+  mesh.userData.noCollide = true;
+  return mesh;
+}
+
+// ---------- M02 白桩与白环出口（与 mission-data 的判定点共用同一份坐标） ----------
+function makeM02RouteMarkers(terrainData, route) {
+  const group = new THREE.Group();
+  group.name = 'm02-white-route-markers';
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf5f1e4 });
+  const post = (x, z, h = 1.75) => {
+    const y = terrainData.height(x, z);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, h, 10), whiteMat);
+    m.position.set(x, y + h / 2, z);
+    m.castShadow = true;
+    m.userData.noCollide = true;
+    group.add(m);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), whiteMat);
+    cap.position.set(x, y + h + 0.04, z); cap.userData.noCollide = true; group.add(cap);
+    return m;
+  };
+  const stepBowl = route?.steps?.find((s) => s.id === 'm02-bowl-bottom');
+  const bowlTarget = stepBowl?.targets?.find((t) => t.kind === 'circle');
+  let bowlRing = null;
+  if (bowlTarget?.center) {
+    const { x, z } = bowlTarget.center;
+    const start = getNewGameStart();
+    let ax = start.x - x, az = start.z - z;
+    const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
+    const px = -az, pz = ax;
+    post(x + px * 5.5, z + pz * 5.5, 1.6);
+    post(x - px * 5.5, z - pz * 5.5, 1.6);
+    bowlRing = makeTerrainRing(terrainData, x, z, bowlTarget.radius, 0.32, 0xf5f1e4, 0.6);
+    group.add(bowlRing);
+    const inner = makeTerrainRing(terrainData, x, z, 5.5, 0.24, 0xf5f1e4, 0.45);
+    group.add(inner);
+  }
+  const stepExit = route?.steps?.find((s) => s.id === 'm02-pump-exit');
+  const gateBands = { west: [], east: [] };
+  for (const t of stepExit?.targets || []) {
+    if (t.kind !== 'gate' || !t.branch || !t.a || !t.b) continue;
+    const nx = t.normal?.x || 0, nz = t.normal?.z || 0;
+    const bands = t.branch === 'east' ? [-0.75, 0.75] : [0];
+    for (const off of bands) {
+      const band = makeTerrainBand(terrainData,
+        t.a.x + nx * off, t.a.z + nz * off,
+        t.b.x + nx * off, t.b.z + nz * off,
+        t.branch === 'east' ? 0.55 : 0.8, 0xf5f1e4, 0.72);
+      group.add(band);
+      gateBands[t.branch].push(band);
+    }
+    post(t.a.x, t.a.z, 1.9);
+    post(t.b.x, t.b.z, 1.9);
+  }
+  return { group, bowlRing, gateBands, materials: { whiteMat } };
 }
 
 // ---------- M01 计程棚（GLB 资产 + 画布牌面与机构节点） ----------
@@ -843,8 +1030,98 @@ export function createWorldProps({ scene, terrainData, missions, landmarkSpots =
         built.glows.push(...link.glows);
       }
     }
+    // 交互锚点：优先指向真正会动的机构节点（阀轮/翻片/手轮），其次牌面锚点，最后模型中心上方。
+    built.group.updateMatrixWorld(true);
+    const mechNode = built.mechanism && (built.mechanism.wheel || built.mechanism.flip
+      || built.mechanism.leverPivot || built.mechanism.reflector || built.mechanism.hinge || built.mechanism.sockOpen);
+    const interactWorld = new THREE.Vector3();
+    if (mechNode && typeof mechNode.getWorldPosition === 'function') mechNode.getWorldPosition(interactWorld);
+    else {
+      const lp = built.label?.sprite?.position || new THREE.Vector3(0, 1.6, 0);
+      interactWorld.copy(lp).applyMatrix4(built.group.matrixWorld);
+    }
+    // 停车圈地面环 + 交互对象聚焦光环：仅在靠近/追踪时显示，告诉玩家“停哪、操作哪个部件”。
+    const parkingRing = makeTerrainRing(terrainData, point.x, point.z,
+      Math.max(3, (m.interaction?.radiusM || 8) - 0.5), 0.3, 0xffd27a, 0.42);
+    parkingRing.visible = false;
+    root.add(parkingRing);
+    const focusHalo = makeFocusHalo();
+    focusHalo.position.copy(interactWorld);
+    root.add(focusHalo);
+    let routeGuide = null;
+    if (m.route) {
+      routeGuide = makeRouteGuide();
+      root.add(routeGuide.group);
+    }
     // point 是用作地图/标签距离的锚点；北杆的 PointLight 必须另名保存，避免展开 built 时覆盖坐标。
-    props.push({ mission: m, anchor: point, propAnchor, isNorthPole, ...built, key: '' });
+    props.push({ mission: m, anchor: point, propAnchor, isNorthPole, ...built, interactWorld, parkingRing, focusHalo, routeGuide, key: '' });
+  }
+
+  const m02Prop = props.find((p) => p.mission.id === 'M02');
+  if (m02Prop) {
+    const markers = makeM02RouteMarkers(terrainData, m02Prop.mission.route);
+    root.add(markers.group);
+    m02Prop.m02Markers = markers;
+  }
+
+  // 站点/建筑碰撞体：按实际低处网格在设施本地坐标的占地生成定向盒，避免穿模；
+  // 高处的横担/屋顶不参与，车棚只保留四根立柱碰撞，保证皮卡能停在棚内。
+  const propColliders = [];
+  const _cv = new THREE.Vector3();
+  for (const p of props) {
+    p.group.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(p.group.matrixWorld).invert();
+    const groundY = terrainData.height(p.propAnchor.x, p.propAnchor.z);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, any = false;
+    p.group.traverse((o) => {
+      if (!o.isMesh || o.isSprite || o.userData.noCollide || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      if (bb.min.y > groundY + 2.2) return;
+      for (const cx of [bb.min.x, bb.max.x]) for (const cz of [bb.min.z, bb.max.z]) {
+        _cv.set(cx, 0, cz).applyMatrix4(inv);
+        minX = Math.min(minX, _cv.x); maxX = Math.max(maxX, _cv.x);
+        minZ = Math.min(minZ, _cv.z); maxZ = Math.max(maxZ, _cv.z);
+        any = true;
+      }
+    });
+    if (any && maxX - minX > 0.05 && maxZ - minZ > 0.05) {
+      const cLocal = new THREE.Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2).applyMatrix4(p.group.matrixWorld);
+      propColliders.push({
+        type: 'box', x: cLocal.x, z: cLocal.z,
+        hx: Math.max(0.4, (maxX - minX) / 2), hz: Math.max(0.4, (maxZ - minZ) / 2),
+        yaw: p.group.rotation.y, meta: { kind: 'site', id: p.mission.id },
+      });
+    } else {
+      propColliders.push({ type: 'circle', x: p.propAnchor.x, z: p.propAnchor.z, r: 1.2, meta: { kind: 'site', id: p.mission.id } });
+    }
+    if (p.carportInfo) {
+      const info = p.carportInfo;
+      for (const [ox, oz] of [[-2.35, -3.65], [2.35, -3.65], [-2.35, 3.65], [2.35, 3.65]]) {
+        propColliders.push({ type: 'circle', x: info.centerX + ox, z: info.centerZ + oz, r: 0.28, meta: { kind: 'carport-post', id: p.mission.id } });
+      }
+    }
+    if (p.branchMarkers) {
+      for (const marker of Object.values(p.branchMarkers)) {
+        if (marker?.group) propColliders.push({ type: 'circle', x: marker.group.position.x, z: marker.group.position.z, r: 0.4, meta: { kind: 'branch-sign', id: p.mission.id } });
+      }
+    }
+    if (p.m02Markers) {
+      const stepExit = p.mission.route?.steps?.find((s) => s.id === 'm02-pump-exit');
+      for (const t of stepExit?.targets || []) {
+        if (t.kind !== 'gate') continue;
+        propColliders.push({ type: 'circle', x: t.a.x, z: t.a.z, r: 0.24, meta: { kind: 'white-post', id: p.mission.id } });
+        propColliders.push({ type: 'circle', x: t.b.x, z: t.b.z, r: 0.24, meta: { kind: 'white-post', id: p.mission.id } });
+      }
+    }
+  }
+  // 所有路线门旗端点都落实体细柱碰撞（门中央保持可通行）。
+  for (const m of MISSION_DATA) {
+    for (const step of m.route?.steps || []) for (const t of step.targets || []) {
+      if (t.kind !== 'gate' || !t.a || !t.b) continue;
+      propColliders.push({ type: 'circle', x: t.a.x, z: t.a.z, r: 0.28, meta: { kind: 'gate-post', id: m.id } });
+      propColliders.push({ type: 'circle', x: t.b.x, z: t.b.z, r: 0.28, meta: { kind: 'gate-post', id: m.id } });
+    }
   }
 
   // M01 真旗口：旗杆与判定门共用 mission-data 的端点，保证玩家看到的入口就是程序检查的入口。
@@ -978,10 +1255,12 @@ export function createWorldProps({ scene, terrainData, missions, landmarkSpots =
   sync();
 
   let t = 0;
-  function update(dt, viewPos = null, weather = null) {
+  function update(dt, viewPos = null, weather = null, focus = null) {
     t += dt;
     sync();
     const hasView = !!(viewPos && Number.isFinite(viewPos.x) && Number.isFinite(viewPos.z));
+    const activeId = focus?.id || null;
+    const activeState = focus?.state || null;
     for (const p of props) {
       if (p.animate) p.animate(dt, t, weather);
       const tracked = p.tracked === true;
@@ -1006,8 +1285,77 @@ export function createWorldProps({ scene, terrainData, missions, landmarkSpots =
         p.label.sprite.material.opacity = tracked && !done ? 1 : 0;
         p.beacon.visible = tracked && !done && !hidden;
       }
+      // 停车圈与交互对象聚焦光环：只在追踪或当前交互目标附近显示，完成后隐藏。
+      const isActive = activeId === p.mission.id;
+      const siteDist = hasView && p.anchor ? Math.hypot(viewPos.x - p.anchor.x, viewPos.z - p.anchor.z) : Infinity;
+      const anchorDist = hasView && p.interactWorld ? Math.hypot(viewPos.x - p.interactWorld.x, viewPos.z - p.interactWorld.z) : Infinity;
+      const showRing = hasView && !done && !hidden && (isActive || (tracked && siteDist < 46));
+      if (p.parkingRing) {
+        p.parkingRing.visible = showRing;
+        if (showRing) {
+          const ready = isActive && activeState === 'ready';
+          const busy = isActive && activeState === 'inProgress';
+          p.parkingRing.material.color.setHex(ready ? 0xfff1c2 : busy ? 0xffb347 : 0xffd27a);
+          p.parkingRing.material.opacity = ready ? 0.78 + 0.16 * Math.sin(t * 4.2) : busy ? 0.7 : 0.36;
+        }
+      }
+      if (p.focusHalo) {
+        const showHalo = hasView && !done && !hidden && (isActive || (tracked && anchorDist < 34));
+        p.focusHalo.visible = showHalo;
+        if (showHalo) {
+          const ready = isActive && activeState === 'ready';
+          const busy = isActive && activeState === 'inProgress';
+          const scale = (ready ? 2.9 : 2.25) + 0.22 * Math.sin(t * (ready ? 5.2 : 2.8));
+          p.focusHalo.scale.set(scale, scale, 1);
+          p.focusHalo.material.color.setHex(ready ? 0xfff6d8 : busy ? 0xffb347 : 0xffe2a8);
+          p.focusHalo.material.opacity = ready ? 0.9 : busy ? 0.75 : 0.42;
+        }
+      }
+      // 当前路线阶段引导：地面环 + 光柱指向当前步骤目标，接近后淡出。
+      if (p.routeGuide) {
+        const g = p.routeGuide;
+        const rs = p.mission.route ? missions.getRouteState(p.mission.id) : null;
+        let show = tracked && !done && rs && !rs.completed;
+        let pt = null;
+        if (show) {
+          const step = p.mission.route.steps[rs.stepIndex];
+          pt = routeObjectivePoint(step);
+          if (!pt) show = false;
+        }
+        if (show) {
+          const gy = terrainData.height(pt.x, pt.z);
+          g.group.position.set(pt.x, gy + 0.05, pt.z);
+          const gd = hasView ? Math.hypot(viewPos.x - pt.x, viewPos.z - pt.z) : 999;
+          const fade = clamp01((gd - 9) / 24);
+          g.group.visible = fade > 0.02;
+          if (g.group.visible) {
+            g.ring.material.opacity = (0.38 + 0.16 * Math.sin(t * 3.1)) * fade;
+            g.beam.material.opacity = 0.34 * fade;
+          }
+        } else {
+          g.group.visible = false;
+        }
+      }
+      // M02 白桩/白环：当前路线步骤对应的出口轻微呼吸，其余保持常亮。
+      if (p.m02Markers) {
+        const rs = missions.getRouteState('M02');
+        const activeStep = tracked && rs && !rs.completed ? rs.stepIndex : -1;
+        const pulse = 0.62 + 0.22 * Math.sin(t * 3.4);
+        if (p.m02Markers.bowlRing) p.m02Markers.bowlRing.material.opacity = activeStep === 0 ? pulse : 0.48;
+        for (const branch of ['west', 'east']) {
+          for (const band of p.m02Markers.gateBands[branch] || []) {
+            band.material.opacity = activeStep === 1 ? pulse : 0.58;
+          }
+        }
+      }
     }
   }
 
-  return { root, props, update, sync, setProgress, clearProgress };
+  function getColliders() { return propColliders; }
+  function getInteractAnchor(missionId) {
+    const p = props.find((x) => x.mission.id === missionId);
+    return p?.interactWorld ? { x: p.interactWorld.x, y: p.interactWorld.y, z: p.interactWorld.z } : null;
+  }
+
+  return { root, props, update, sync, setProgress, clearProgress, getColliders, getInteractAnchor };
 }

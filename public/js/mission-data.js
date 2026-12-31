@@ -42,7 +42,7 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 1106, z: -971 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.1, 0.2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
     // 设施朝向来车方向：由旗口中点指向收车中心，和路线门共用同一套方位判断。
-    propAnchor: { x: 1106, z: -971, yaw: -0.75356 },
+    propAnchor: { x: 1112.16, z: -977.56, yaw: -0.75356 },
     route: {
       version: 1, calibration: 'candidate', maxStepM: 180,
       steps: [
@@ -71,9 +71,9 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: -108, z: -2026 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact', calibration: 'candidate' },
     // 泵站正面朝向低区出口，玩家从碗底爬上来时能正视阀轮与压力表。
-    propAnchor: { x: -108, z: -2026, yaw: 0.28123 },
+    propAnchor: { x: -110.78, z: -2035.61, yaw: 0.28123 },
     route: {
-      version: 3, calibration: 'candidate', maxStepM: 180,
+      version: 4, calibration: 'candidate', maxStepM: 180,
       steps: [
         {
           id: 'm02-bowl-bottom', objectiveText: '先驶入 Filler’s Hole 低处，从两根白桩之间经过',
@@ -95,6 +95,8 @@ export const MISSION_DATA = Object.freeze([
               a: { x: -87.89, z: -1989.44 }, b: { x: -68.11, z: -1986.56 },
               normal: { x: -0.277, z: -0.961 }, direction: 'positive',
             },
+            // 容错：已从低区真实爬上台地但漏过白环门时，由台地圈补记出口（不伪造西肩/东侧分支）。
+            { id: 'pump-exit-rim', kind: 'circle', center: { x: -108, z: -2026 }, radius: 20 },
           ],
         },
         {
@@ -139,7 +141,7 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: -467, z: -2865 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     // 岔路指向板朝向来车方向（赛道现场，带动画机构）
-    propAnchor: { x: -467, z: -2865, yaw: 0.60 },
+    propAnchor: { x: -472.08, z: -2872.43, yaw: 0.6 },
     // M04 第二体验样板（候选路线，待两车四向实车定稿）：
     // 沿旧路来向（东南→西北）先过第一道错位旗口，再顺弯转向 40° 过第二道旗口，
     // 最后进入岔口 22 m 圈，到指示板旁 8 m 内停稳按交互键。门宽 28 m，允许慢开。
@@ -185,7 +187,7 @@ export const MISSION_DATA = Object.freeze([
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 2810, z: 1198 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     // 坡肩测风架面向主活动区方向
-    propAnchor: { x: 2810, z: 1198, yaw: -2.39 },
+    propAnchor: { x: 2816.15, z: 1204.58, yaw: -2.39 },
     // M05 候选路线（route v1，待两车四向实车定稿）：从北侧低地入口进入后二选一——
     // 横切侧坡（cross，104 m，最短）或沿东侧低地绕行（detour，146 m，更绕）。
     // 地形采样：入口 h≈89.2 m / 1.8°；入口→中心 98 m 最大表面坡度 15.2°；
@@ -288,7 +290,7 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.o01.objective', objective: '靠近旧路牌线索并记录一段旧路基',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 1500, z: -300 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: 1500, z: -300, yaw: -2.30 },
+    propAnchor: { x: 1505.97, z: -294.67, yaw: -2.3 },
     // O01 轻量路线（route v1，随落点一起 pending）：沿旧路基 corridor 从西南向东北，
     // 两道旗口都在 90 m 线索发现半径内（约 75 m / 35 m），发现后顺势巡航到旧里程牌旁停稳。
     // 方向沿 world-zones 的 roadbed-main corridor（0.824, 0.567）。
@@ -332,7 +334,7 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.o02.objective', objective: '找到浅沟现场线索并记录浅沟通行点',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 1200, z: -3000 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: 1200, z: -3000, yaw: -0.12 },
+    propAnchor: { x: 1200.96, z: -3007.94, yaw: -0.12 },
     // O02 轻量路线（route v1，随落点一起 pending）：沿 wash-hardpan corridor 从西南向东北的硬底浅沟，
     // 两道旗口在 90 m 线索发现半径内（约 75 m / 35 m），最后到水位尺旁停稳。
     // 方向沿 world-zones 的 wash-hardpan corridor（0.976, 0.217）。
@@ -374,9 +376,9 @@ export const MISSION_DATA = Object.freeze([
     startCondition: { type: 'discovered' },
     objectiveKey: 'mission.o03.objective', objective: '完成 Glamis Flats 现场记录并确认平原线',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
-    interaction: { point: { x: 2914.8, z: -4088.4 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
+    interaction: { point: { x: 2915.6, z: -4084.1 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [1, 2], feedbackDeadlineMs: 100, actionKey: 'interact' },
     // 道班房前院停车位（地标实际落点由 landmarks.spots.glamisflats 提供）
-    propAnchor: { x: 2914.8, z: -4088.4, yaw: 0.18 },
+    propAnchor: { x: 2915.6, z: -4084.1, yaw: 0.18 },
     nodeType: 'facility', nodeRadius: NODE_RADIUS.facility, unlocksVehicle: null,
     worldChanges: ['world.o03.glamisFlatsFacilityLit'], canCompleteEarly: true,
     recordText: '平原尽头有了夜里能认的灯。',
@@ -391,7 +393,7 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.o04.objective', objective: '找到环线入口并记录 Gecko Loop 环线',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: -3061, z: 1695 }, radiusM: 8, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.5, 1], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: -3061, z: 1695, yaw: 2.13 },
+    propAnchor: { x: -3067.78, z: 1699.24, yaw: 2.13 },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o04.geckoLoopRecorded'], canCompleteEarly: true,
     recordText: '绕过背坡，缺口牌又出现了。',
@@ -406,7 +408,7 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.o05.objective', objective: '抵达 Lizard Hill 并记录外围发现点',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 3917, z: 3002 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: 3917, z: 3002, yaw: -2.48 },
+    propAnchor: { x: 3921.91, z: 3008.31, yaw: -2.48 },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o05.lizardHillRecorded'], canCompleteEarly: true,
     recordText: '双峰在低处看起来只剩一个。',
@@ -421,7 +423,7 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.o06.objective', objective: '抵达 China Wall 并记录外围地标',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 6458, z: 4796 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: 6458, z: 4796, yaw: -2.36 },
+    propAnchor: { x: 6463.64, z: 4801.68, yaw: -2.36 },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o06.chinaWallRecorded'], canCompleteEarly: true,
     recordText: '沿墙走，低处有一道风口。',
@@ -436,7 +438,7 @@ export const MISSION_DATA = Object.freeze([
     objectiveKey: 'mission.o07.objective', objective: '抵达 The Wall 并记录边缘地标',
     completion: { type: 'onsite_interaction', immediateSettlement: true, requiresReturn: false, replayable: false },
     interaction: { point: { x: 6412, z: 7227 }, radiusM: 10, stopSpeedKmh: 5, cancelSpeedKmh: 3, durationSec: [0.2, 0.5], feedbackDeadlineMs: 100, actionKey: 'interact' },
-    propAnchor: { x: 6412, z: 7227, yaw: -2.54 },
+    propAnchor: { x: 6416.53, z: 7233.6, yaw: -2.54 },
     nodeType: 'normal', nodeRadius: NODE_RADIUS.normal, unlocksVehicle: null,
     worldChanges: ['world.o07.wallEdgeRecorded'], canCompleteEarly: true,
     recordText: '最后一道沙脊之后，来路还看得见。',

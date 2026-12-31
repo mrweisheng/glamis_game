@@ -40,6 +40,8 @@ import { stepRouteProgress, ROUTE_EVENT, ROUTE_REASON } from './route-progress.j
 import { groundSpeedKmh, isVehicleGrounded, groundedWheelCount, evaluateStableMotion, evaluateStableTerrain, advanceStableHold } from './speed.js';
 import { landmarkInSight, createSightingTracker } from './discovery.js';
 import { loadWorldAssets } from './world-assets.js';
+import { createColliderWorld } from './colliders.js';
+import { createWorldPrompt } from './world-prompt.js';
 
 const params = new URLSearchParams(location.search);
 const settings = loadSettings();
@@ -453,9 +455,18 @@ async function main() {
 
   // ---------- 任务 / 探索 / 停车交互 / 存档 / 地图 ----------
   const hud = new HudUI();
+  const worldPrompt = createWorldPrompt({
+    root: $('world-prompt'), keyEl: $('wp-key'), actionEl: $('wp-action'), subEl: $('wp-sub'),
+    barEl: $('wp-bar'), fillEl: $('wp-fill'),
+  });
   const missions = createMissionSystem();
   const exploration = createExplorationMap();
   const worldProps = createWorldProps({ scene, terrainData, missions, landmarkSpots: landmarks.spots });
+  // 障碍碰撞世界：站点建筑、地标、营地房车/停放车辆与自然树木岩石；不阻挡地形物理。
+  const colliderWorld = createColliderWorld();
+  colliderWorld.addMany(worldProps.getColliders());
+  colliderWorld.addMany(landmarks.getColliders?.() || []);
+  colliderWorld.addMany(scenery.getColliders?.() || []);
   const debugTeleport = createDebugTeleport({
     params, terrainData, spawn: SPAWN, spawnYaw: bestYaw,
     getCar: () => car, getBots: () => bots, getPens: () => pens,
@@ -1313,6 +1324,107 @@ async function main() {
       root.updateMatrixWorld(true);
     }
   }
+  // ---------- 世界空间交互提示（锚定到实际机构 + 停车圈 + 路线引导） ----------
+  const _wpV = new THREE.Vector3(), _wpCam = new THREE.Vector3();
+  let lastFocusInfo = null;
+  const PROCESS_PROMPT = {
+    M01: fmt('翻片落位，保持停车'),
+    M02: fmt('阀门打开，保持停车'),
+    M03: fmt('正在送电，保持停车'),
+    M04: fmt('校正指向板，保持停车'),
+    M05: fmt('放开风袋，保持停车'),
+    M06: fmt('校准观景框，保持停车'),
+  };
+  function processPromptText(id) {
+    return PROCESS_PROMPT[id] || fmt('正在操作，保持停车');
+  }
+  function focusInfoForPrompt() {
+    const ps = parking.getState();
+    if (ps.target) {
+      const id = ps.target.id;
+      const m = MISSION_BY_ID[id];
+      if (ps.state === PARKING_STATE.READY) {
+        return { id, state: 'ready', key: keyLabel('interact'), action: actionLabelFor(m), sub: '' };
+      }
+      if (ps.state === PARKING_STATE.TOO_FAST) {
+        const max = ps.target.startSpeedKmh ?? (ps.target.immediate ? ps.target.stopSpeedKmh : ps.target.cancelSpeedKmh);
+        const sub = ps.reason === 'airborne' ? fmt('落地后再操作') : fmt('减速到 {max} km/h 以下', { max });
+        return { id, state: 'hint', key: '', action: fmt('停稳后操作'), sub };
+      }
+      if (ps.state === PARKING_STATE.IN_PROGRESS) {
+        return { id, state: 'busy', key: '', action: processPromptText(id), sub: fmt('移车可取消'), progress: ps.progress };
+      }
+    }
+    const tracked = missions.getTracked();
+    if (!tracked) return null;
+    const obj = missions.getObjective(tracked.id);
+    if (!obj || obj.kind !== 'route') return null;
+    const rs = missions.getRouteState(tracked.id);
+    const ip = tracked.interaction?.point;
+    const dSite = ip ? Math.hypot(car.pos.x - ip.x, car.pos.z - ip.z) : Infinity;
+    // 已经开到现场但路线尚未走通：在现场物件旁说明缺哪一步，并让路线引导指回目标。
+    if (ip && dSite < 30) {
+      let action = fmt('现场尚未开放');
+      let sub = obj.text || fmt('先完成路线目标');
+      if (tracked.id === 'M02') {
+        if (rs?.stepIndex === 0) { action = fmt('泵站尚未开放'); sub = fmt('先从低处的两根白桩间经过'); }
+        else if (rs?.stepIndex === 1) { action = fmt('泵站尚未开放'); sub = fmt('沿白环出口驶上泵站台地'); }
+      } else if (tracked.id === 'M01' && rs?.stepIndex === 0) {
+        action = fmt('收车区尚未开放'); sub = fmt('先穿过前方两面高旗');
+      }
+      return { id: tracked.id, state: 'blocked', key: '', action, sub };
+    }
+    // 接近当前路线目标（白桩/白环/旗门/终点圈）：在目标点上方给一条短句。
+    if (obj.point) {
+      const dObj = Math.hypot(car.pos.x - obj.point.x, car.pos.z - obj.point.z);
+      if (dObj < 30) {
+        let action = obj.text || fmt('前往目标');
+        if (tracked.id === 'M02') action = rs?.stepIndex === 0 ? fmt('从两根白桩间经过') : fmt('沿白环出口上泵站台地');
+        return { id: tracked.id, state: 'route', anchorMode: 'route', routePoint: obj.point, key: '', action, sub: fmt('距离 {d} 米', { d: Math.round(dObj) }) };
+      }
+    }
+    return null;
+  }
+  function projectWorldAnchor(anchor) {
+    if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y) || !Number.isFinite(anchor.z)) return null;
+    _wpV.set(anchor.x, anchor.y, anchor.z);
+    _wpCam.copy(_wpV).applyMatrix4(camera.matrixWorldInverse);
+    if (_wpCam.z > -0.4) return null; // 在镜头后方
+    _wpV.project(camera);
+    if (_wpV.x < -1.02 || _wpV.x > 1.02 || _wpV.y < -1.02 || _wpV.y > 1.02) return null;
+    return { x: (_wpV.x * 0.5 + 0.5) * innerWidth, y: (-_wpV.y * 0.5 + 0.5) * innerHeight };
+  }
+  function updateWorldPromptState(pausedNow) {
+    const info = pausedNow ? null : focusInfoForPrompt();
+    let visible = false;
+    if (info) {
+      const m = MISSION_BY_ID[info.id];
+      let anchor = null;
+      if (info.anchorMode === 'route' && info.routePoint) {
+        anchor = { x: info.routePoint.x, y: terrainData.height(info.routePoint.x, info.routePoint.z) + 2.1, z: info.routePoint.z };
+      } else {
+        const ia = worldProps.getInteractAnchor(info.id);
+        if (ia) anchor = { x: ia.x, y: ia.y + 0.4, z: ia.z };
+        else if (m) {
+          const p = m.interaction?.point || m.propAnchor;
+          anchor = { x: p.x, y: terrainData.height(p.x, p.z) + 1.8, z: p.z };
+        }
+      }
+      const sp = projectWorldAnchor(anchor);
+      if (sp) {
+        visible = worldPrompt.update({
+          visible: true, x: sp.x, y: sp.y - 14, state: info.state,
+          key: info.key || '', action: info.action || '', sub: info.sub || '',
+          progress: typeof info.progress === 'number' ? info.progress : null,
+        });
+      }
+    }
+    if (!visible) worldPrompt.update({ visible: false });
+    document.body.classList.toggle('has-world-prompt', visible);
+    lastFocusInfo = info;
+    return info;
+  }
+
   // ---------- loop ----------
   perfMark('glamis:prewarm-start');
   const pickupPrewarm = prewarmPickupShaders();
@@ -1323,6 +1435,7 @@ async function main() {
   const tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3();
   const upW = new THREE.Vector3();
   const _carsXZ = []; let expireT = 0; const _lightList = [];
+  let collisionCooldown = 0;
 
   const dayLight = () => (settings.night ? 0 : Math.min(1, sun.intensity / SUN_I));
   let firstFrameMarked = false;
@@ -1347,7 +1460,22 @@ async function main() {
     if (!paused && !sessionStarted) { sessionStarted = true; persistence.startAutosave(); }
     if (!paused) {
     keyInput.read(dt);
+    const prevCarX = car.pos.x, prevCarZ = car.pos.z;
     car.update(dt);
+    collisionCooldown -= dt;
+    // 障碍碰撞：站点建筑、地标、房车/停放车辆、树木与大石；只推离车体并衰减法向速度，不改地形物理。
+    if (!car.fault && colliderWorld.count > 0) {
+      const pickup = slots.current === VEHICLE_PICKUP;
+      const hit = colliderWorld.resolveVehicle(car, { x: prevCarX, z: prevCarZ }, {
+        radius: pickup ? 1.12 : 1.02,
+        offsets: pickup ? [1.85, 0, -1.85] : [1.45, 0, -1.45],
+        restitution: 0.04,
+      });
+      if (hit.hits && hit.impact > 2.5 && collisionCooldown <= 0) {
+        collisionCooldown = 0.3;
+        audio.thump(Math.min(0.55, hit.impact / 30));
+      }
+    }
     if (car.fault) {
       if (!physicsFaultNotified) {
         physicsFaultNotified = true;
@@ -1503,9 +1631,10 @@ async function main() {
     }
     hudCtrl.updateMissionHud(dt);
 
-    // HUD
+    // HUD + 世界空间交互提示（锚定到操作机构；暂停/切层时隐藏）
     hudCtrl.updateFrameHud(dt, car, bots);
-    worldProps.update(dt, car.pos, weather);
+    const promptInfo = updateWorldPromptState(paused);
+    worldProps.update(dt, car.pos, weather, promptInfo ? { id: promptInfo.id, state: promptInfo.state } : null);
     landmarks.update(dt, light.night);
     if (model.live) {
       _f.set(0, 0, 1).applyQuaternion(car.quat);
@@ -1571,9 +1700,10 @@ async function main() {
     setCam: (m) => cameraCtrl.setMode(m), setOrbit: (y, p, d) => cameraCtrl.setOrbit(y, p, d),
     // 新增系统：双车状态槽、任务、探索、停车交互、存档、地图、HUD 与音频
     slots, vehicles, missions, exploration, parking, hud, mapView, saveManager, autoSaver, worldProps, landmarks, titleScreen, worldSurface: (id) => vehicles[id].surface,
-    sfx, nodePulse, pickupPrewarm,
+    sfx, nodePulse, pickupPrewarm, colliderWorld, worldPrompt,
     switchVehicle, toggleDriveMode, toggleMap, recover, flipUpright, saveNow, completeMission,
     get activeSlot() { return persistence.activeSlot; }, get playTimeSec() { return playTimeSec; },
+    get focusInfo() { return lastFocusInfo; },
     get paused() { return worldPaused(); },
     get renderFault() { return renderFault; }, get renderFaultReason() { return renderFaultReason; },
   };

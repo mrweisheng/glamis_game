@@ -166,10 +166,10 @@ test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经
 
   const m02 = MISSION_BY_ID.M02;
   const bowl = m02.route.steps[0].targets[0];
-  const exitGates = m02.route.steps[1].targets;
+  const exitGates = m02.route.steps[1].targets.filter((g) => g.kind === 'gate');
   const terrace = m02.route.steps[2].targets[0];
   const pump = m02.interaction.point;
-  assert.equal(m02.route.version, 3, '改变分支/阶段定义后路线版本必须升级');
+  assert.equal(m02.route.version, 4, '改变分支/阶段定义后路线版本必须升级');
   assert.deepEqual(exitGates.map((g) => g.branch), ['west', 'east'], '必须分别记录西肩与东侧出口');
   assert.ok(Math.hypot(bowl.center.x - terrace.center.x, bowl.center.z - terrace.center.z) > bowl.radius + terrace.radius + 50,
     '低区、出口与台地不得再相互覆盖');
@@ -200,6 +200,10 @@ test('生产候选路线：M01 先过旗口再收车，M02 必须下低区并经
     assert.equal(reverseGate.changed, false, '从台地逆向穿门不能当作出口');
   }
 
+  // 已进低区后从任意真实爬升路线进入泵站台地：容错圈补记出口，不要求压中白环门。
+  const rimFallback = input(m02.route, toLow.state, { x: -135, z: -2026 }, { x: pump.x, z: pump.z });
+  assert.equal(rimFallback.state.completed, true, '已下低区后进入泵站台地应可完成路线');
+  assert.equal(rimFallback.state.branchId, null, '漏过白环门不伪造具体分支');
   // 换车后若仍在原路径中段，不替换路线；真正重新进入低区才清掉旧分支与旧车归属。
   const west = branches.get('west');
   const wrongMid = input(m02.route, west.state, { x: pump.x, z: pump.z }, { x: pump.x + 1, z: pump.z }, { vehicleId: 'pickup' });

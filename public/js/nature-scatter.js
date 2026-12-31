@@ -56,6 +56,7 @@ export function createNatureScatter({ root, terrainData, spawn }) {
   // ---------- 灌木 / 干枝 / 小花草 / 沙漠树 ----------
   const BUSH_CAP = 620;
   const bushItems = [];
+  const colliders = [];
   const rand = rng(20261230);
   const addBushAt = (x, z, scale, force = false) => {
     if (bushItems.length >= BUSH_CAP) return false;
@@ -86,6 +87,8 @@ export function createNatureScatter({ root, terrainData, spawn }) {
     // 游戏 ACES 曝光下扫描植被偏暗，逐实例颜色把叶片/枝干整体提亮（dry 枝干略低）
     const base = key === 'natureBushDryA' ? [1.52, 1.44, 1.22] : [1.74, 1.62, 1.34];
     bushItems.push({ key, matrix: tmpM.clone(), color: tint(rand, base, 0.2) });
+    // 树干实体碰撞（灌木可碾过，不阻挡驾驶）
+    if (TREE_KEYS.includes(key)) colliders.push({ type: 'circle', x, z, r: Math.max(0.35, s * 0.11), meta: { kind: 'tree' } });
     return true;
   };
   const clusterBush = (cx, cz, n, rad, force = false) => {
@@ -183,6 +186,7 @@ export function createNatureScatter({ root, terrainData, spawn }) {
       tmpS.set(sc * (0.85 + randR() * 0.35), sc * (0.7 + randR() * 0.5), sc * (0.85 + randR() * 0.35)),
     );
     rockItems.push({ key, matrix: tmpM.clone(), color: tint(randR, [1.08, 1.02, 0.94], 0.16) });
+    if (sc > 0.42) colliders.push({ type: 'circle', x, z, r: sc * 0.62, meta: { kind: 'rock' } });
   };
   const rockCluster = (cx, cz, n, rad, zoneType) => {
     for (let i = 0; i < n && rockItems.length < ROCK_CAP; i++) {
@@ -234,7 +238,7 @@ export function createNatureScatter({ root, terrainData, spawn }) {
     const inst = createInstancedAsset(key, items, { name: `bush:${key}`, castShadow: true, receiveShadow: true });
     if (inst) { bushGroup.add(inst); added++; }
   }
-  if (!bushGroup.children.length) return false;
+  if (!bushGroup.children.length) return { ok: false, colliders: [] };
   root.add(bushGroup);
   const rockGroup = new THREE.Group();
   rockGroup.name = 'desert-rocks';
@@ -245,5 +249,5 @@ export function createNatureScatter({ root, terrainData, spawn }) {
     if (inst) { rockGroup.add(inst); added++; }
   }
   if (rockGroup.children.length) root.add(rockGroup);
-  return added > 0;
+  return { ok: added > 0, colliders };
 }

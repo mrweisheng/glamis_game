@@ -15,6 +15,7 @@ export class Scenery {
     this.group = new THREE.Group(); scene.add(this.group);
     this.center = null; this.enabled = true;
     this.camps = [];
+    this.colliders = [];
     this.flags = [];
     this.lamps = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._p = new THREE.Vector3(); this._n = new THREE.Vector3(); this._up = new THREE.Vector3(0, 1, 0);
@@ -76,6 +77,7 @@ export class Scenery {
           const off = (j - 0.5) * 7;
           const px = s.x + rx * off - fx * 3, pz = s.z + rz * off - fz * 3;
           const yawRv = s.yaw + Math.PI / 2 * (j ? 1 : -1) + Math.PI / 2;
+          this.colliders.push({ type: 'box', x: px, z: pz, hx: 1.35, hz: 4.9, yaw: yawRv, meta: { kind: 'rv' } });
           if (useCamper) {
             const h = t.height(px, pz); t.normal(px, pz, this._n);
             const q = new THREE.Quaternion().setFromUnitVectors(this._up, this._n)
@@ -118,6 +120,11 @@ export class Scenery {
         }
         can.traverse(o => { if (o.isMesh) o.castShadow = !!this.opts.shadows; });
         root.add(place(can, s.x + fx * 4, s.z + fz * 4, s.yaw));
+        for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) {
+          const px = s.x + fx * 4 + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw);
+          const pz = s.z + fz * 4 - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw);
+          this.colliders.push({ type: 'circle', x: px, z: pz, r: 0.16, meta: { kind: 'canopy-pole' } });
+        }
         // a whip flag
         const fl = new THREE.Group();
         fl.add(new THREE.Mesh(whip, new THREE.MeshStandardMaterial({ color: 0x222222 })));
@@ -129,7 +136,11 @@ export class Scenery {
         this.lamps.push(lampMat);
         // a parked sandrail, when a model is ready
         camp.parked = camp.parked || [];
-        if (camp.parked.length < (this.opts.parked ?? 3)) camp.parked.push({ x: s.x - rx * 7 + fx * 5, z: s.z - rz * 7 + fz * 5, yaw: s.yaw + 2.2 + k });
+        if (camp.parked.length < (this.opts.parked ?? 3)) {
+          const parked = { x: s.x - rx * 7 + fx * 5, z: s.z - rz * 7 + fz * 5, yaw: s.yaw + 2.2 + k };
+          camp.parked.push(parked);
+          this.colliders.push({ type: 'box', x: parked.x, z: parked.z, hx: 1.1, hz: 2.6, yaw: parked.yaw, meta: { kind: 'parked-sandrail' } });
+        }
       }
       this.mergeStatic(root);
       this.camps.push(camp);
@@ -188,6 +199,7 @@ export class Scenery {
   }
 
   setEnabled(on) { this.enabled = on; this.group.visible = on; }
+  getColliders() { return this.enabled ? this.colliders : []; }
 
   update(dt, camPos, night) {
     if (!this.enabled) return;

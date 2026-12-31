@@ -203,6 +203,10 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   const mats = makeMaterials();
   const flags = [];
   const groups = [];
+  const colliders = [];
+  const addCircleCollider = (x, z, r, meta = {}) => colliders.push({ type: 'circle', x, z, r, meta });
+  const addBoxCollider = (x, z, hx, hz, yaw = 0, meta = {}) => colliders.push({ type: 'box', x, z, hx, hz, yaw, meta });
+  const localPoint = (sx, sz, yaw, lx, lz) => ({ x: sx + lx * Math.cos(yaw) + lz * Math.sin(yaw), z: sz - lx * Math.sin(yaw) + lz * Math.cos(yaw) });
   const nightGlows = [];
   const tmpN = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpS = new THREE.Vector3();
   const place = (x, z) => ({ x, z, y: terrainData.height(x, z) });
@@ -650,6 +654,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     }
     // 牌面 +Z 朝向车辆出生位置
     addGroup(g, sx, sz, signYaw);
+    addCircleCollider(sx, sz, 0.65, { kind: 'signpost' });
   }
 
   // Oldsmobile Hill：格拉米斯最具人气的聚会坡
@@ -699,6 +704,13 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       sign.position.set(-4.2, 0, -3.6); sign.rotation.y = 0.25; g.add(sign);
       addGroup(g, spot.x, spot.z, 0.4);
       noteSpot('olds', spot.x, spot.z, 0.4);
+      addCircleCollider(spot.x, spot.z, 0.5, { kind: 'landmark-pole', id: 'olds' });
+      addBoxCollider(spot.x, spot.z, 3.6, 1.5, 0.4, { kind: 'bleachers', id: 'olds' });
+      for (const [lx, lz] of [[-4.4, -1.7], [4.4, -1.7], [-4.4, 3.1], [4.4, 3.1]]) {
+        const w = localPoint(spot.x, spot.z, 0.4, lx, lz); addCircleCollider(w.x, w.z, 0.2, { kind: 'canopy-pole', id: 'olds' });
+      }
+      { const w = localPoint(spot.x, spot.z, 0.4, -6.6, 4.8); addBoxCollider(w.x, w.z, 1.25, 2.5, 0.4 + 0.55, { kind: 'covered-car', id: 'olds' }); }
+      { const w = localPoint(spot.x, spot.z, 0.4, -4.2, -3.6); addBoxCollider(w.x, w.z, 2.35, 0.45, 0.4 + 0.25, { kind: 'sign', id: 'olds' }); }
     }
   }
 
@@ -715,6 +727,8 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addProp(g, 'propBarrierA', 4.7, 2.6, -0.35);
       addGroup(g, spot.x, spot.z, 0.2, true);
       noteSpot('comp', spot.x, spot.z, 0.2);
+      for (const lx of [-3.7, 3.7]) { const w = localPoint(spot.x, spot.z, 0.2, lx, 0); addCircleCollider(w.x, w.z, 0.45, { kind: 'arch-pillar', id: 'comp' }); }
+      for (const lx of [-4.7, 4.7]) { const w = localPoint(spot.x, spot.z, 0.2, lx, 2.6); addBoxCollider(w.x, w.z, 1.1, 0.35, 0.2, { kind: 'barrier', id: 'comp' }); }
     }
   }
 
@@ -739,6 +753,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     addCairn(g, 3.8, 1.2, 1.1);
     addGroup(g, spot.x, spot.z, -0.25);
     noteSpot(id, spot.x, spot.z, -0.25);
+    addBoxCollider(spot.x, spot.z, 2.25, 0.5, -0.25, { kind: 'sign', id });
   }
 
   // Glamis Flats：入口标志、道班房、秋千与旗阵
@@ -790,6 +805,13 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       for (let i = 0; i < 7; i++) addFlag(g, -9 + i * 3, 0, 12.5, 4.6 + (i % 2) * 0.7, ['orange', 'red', 'yellow', 'blue', 'teal', 'orange', 'white'][i], 1.05, 0.2);
       addGroup(g, spot.x, spot.z, 0.18);
       noteSpot('glamisflats', spot.x, spot.z, 0.18);
+      addBoxCollider(spot.x, spot.z, 4.0, 2.8, 0.18, { kind: 'cabin', id: 'glamisflats' });
+      { const w = localPoint(spot.x, spot.z, 0.18, 11, -4.5); addBoxCollider(w.x, w.z, 3.0, 1.3, 0.18 + 0.45, { kind: 'swing', id: 'glamisflats' }); }
+      for (const [lx, lz] of [[-15.3, -0.9], [-5.7, -0.9], [-15.3, 4.5], [-5.7, 4.5]]) {
+        const w = localPoint(spot.x, spot.z, 0.18, lx, lz); addCircleCollider(w.x, w.z, 0.2, { kind: 'canopy-pole', id: 'glamisflats' });
+      }
+      { const w = localPoint(spot.x, spot.z, 0.18, -7.8, -6.8); addBoxCollider(w.x, w.z, 1.25, 2.5, 0.18 + 0.9, { kind: 'covered-car', id: 'glamisflats' }); }
+      { const w = localPoint(spot.x, spot.z, 0.18, 0, 8.5); addBoxCollider(w.x, w.z, 2.8, 0.5, 0.18, { kind: 'sign', id: 'glamisflats' }); }
     }
   }
 
@@ -815,6 +837,10 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addProp(g, 'propChairA', 4.9, 0.5, -1.9);
       addGroup(g, spot.x, spot.z, -0.5, true);
       noteSpot('osborne', spot.x, spot.z, -0.5);
+      addBoxCollider(spot.x, spot.z, 4.2, 2.6, -0.5, { kind: 'overlook-deck', id: 'osborne' });
+      for (const [lx, lz] of [[-8.2, -1.6], [-5.2, -1.6], [-8.2, 1.6], [-5.2, 1.6]]) {
+        const w = localPoint(spot.x, spot.z, -0.5, lx, lz); addCircleCollider(w.x, w.z, 0.18, { kind: 'ramada-pole', id: 'osborne' });
+      }
     }
   }
 
@@ -829,6 +855,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
       addFlag(g, 2.8, 0, -0.5, 5.0, 'teal', 0.95, 0.2);
       addGroup(g, spot.x, spot.z, 0.3);
       noteSpot('gecko', spot.x, spot.z, 0.3);
+      addBoxCollider(spot.x, spot.z, 2.2, 0.5, 0.3, { kind: 'sign', id: 'gecko' });
     }
   }
 
@@ -855,6 +882,7 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
         const nx = p.tz, nz = -p.tx;
         const x = p.x + nx * 11, z = p.z + nz * 11;
         const y = terrainData.height(x, z);
+        addCircleCollider(x, z, 0.35, { kind: 'utility-pole' });
         if (usePole) {
           // utility_pole.glb：横担沿本地 X，法线朝路段外侧，带轻微随机倾斜
           const yaw = Math.atan2(p.tx, p.tz);
@@ -906,7 +934,9 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
   // ---------- 环境植被与岩石：优先第三方 CC0 扫描模型 InstancedMesh；缺失时回退原低模合并网格 ----------
   let cc0Scatter = false;
   if (hasWorldAsset('natureRockA') && hasWorldAsset('natureBushA')) {
-    cc0Scatter = createNatureScatter({ root, terrainData, spawn });
+    const scatter = createNatureScatter({ root, terrainData, spawn });
+    cc0Scatter = !!(scatter && scatter.ok);
+    if (scatter?.colliders?.length) colliders.push(...scatter.colliders);
   }
   if (!cc0Scatter) {
   // ---------- 环境植被与岩石（低模回退，合并为两个大网格） ----------
@@ -1137,5 +1167,5 @@ export function createLandmarks({ scene, terrainData, spawn, spawnYaw = 0 }) {
     }
   }
 
-  return { root, flags, birds, update, groups, spots };
+  return { root, flags, birds, update, groups, spots, colliders, getColliders: () => colliders };
 }

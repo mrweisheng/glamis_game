@@ -53,6 +53,12 @@ test('首批三站的设施锚点与停车交互点分开建模，并朝向真�
   const m02Low = byId.M02.route.steps[0].targets[0].center;
   const m02Yaw = Math.atan2(m02Low.x - byId.M02.interaction.point.x, m02Low.z - byId.M02.interaction.point.z);
   assert.ok(Math.abs(byId.M02.propAnchor.yaw - m02Yaw) < 0.01, 'M02 泵站正面应朝向低区出口');
+  // 停车中心到设施锚点保持至少 8 m，车停在空地上而不是压在设备模型里。
+  for (const id of ['M01', 'M02', 'M03', 'M04', 'M05', 'O01', 'O02', 'O04', 'O05', 'O06', 'O07']) {
+    const m = byId[id];
+    const d = Math.hypot(m.propAnchor.x - m.interaction.point.x, m.propAnchor.z - m.interaction.point.z);
+    assert.ok(d >= 7.9, `${id} 设施锚点离停车中心过近：${d.toFixed(1)} m`);
+  }
 });
 
 test('任务数据具备完整执行字段', () => {
